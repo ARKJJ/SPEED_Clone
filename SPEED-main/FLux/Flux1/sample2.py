@@ -238,7 +238,7 @@ def main():
             dataset = AdaDataset(content=content, args=args)
             dataloader = DataLoader(dataset, batch_size=bs, drop_last=False)
             save_path = os.path.join(args.save_root, args.target_concept.replace(", ", "_"), content)
-            for pass_mode in ("original", "edit"):
+            for pass_mode in ("original", "edit", "combine"):
                 os.makedirs(os.path.join(save_path, pass_mode), exist_ok=True)
             for count, data in enumerate(tqdm(dataloader, desc=f"{content} paired batches")):
                 prompts = list(data["prompt"])
@@ -254,30 +254,27 @@ def main():
                     shared_latents=shared_latents,
                     desc_prefix=f"{count * len(prompts)} x prompts",
                 )
-                for pass_mode, images in (("original", original_images), ("edit", edit_images)):
-                    for image, save_filename in zip(images, filenames):
-                        image.save(os.path.join(save_path, pass_mode, save_filename))
+                for original_image, edit_image, save_filename in zip(
+                    original_images,
+                    edit_images,
+                    filenames,
+                ):
+                    original_image.save(os.path.join(save_path, "original", save_filename))
+                    edit_image.save(os.path.join(save_path, "edit", save_filename))
+                    combined = combine_images_horizontally(
+                        [original_image.convert("RGB"), edit_image.convert("RGB")]
+                    )
+                    combined.save(
+                        os.path.join(
+                            save_path,
+                            "combine",
+                            save_filename.replace(".png", ".jpg"),
+                        )
+                    )
     elif "original" in mode_list:
         generate_pass("original", pipe)
     elif "edit" in mode_list:
         generate_pass("edit", pipe_edit)
-
-    if "original" in mode_list and "edit" in mode_list:
-        for content in contents:
-            save_path = os.path.join(args.save_root, args.target_concept.replace(", ", "_"), content)
-            original_dir = os.path.join(save_path, "original")
-            edit_dir = os.path.join(save_path, "edit")
-            combine_dir = os.path.join(save_path, "combine")
-            os.makedirs(combine_dir, exist_ok=True)
-            for save_filename in os.listdir(original_dir):
-                original_path = os.path.join(original_dir, save_filename)
-                edit_path = os.path.join(edit_dir, save_filename)
-                if not os.path.isfile(edit_path):
-                    continue
-                with Image.open(original_path) as original_image, Image.open(edit_path) as edit_image:
-                    combined = combine_images_horizontally([original_image.convert("RGB"), edit_image.convert("RGB")])
-                    combined.save(os.path.join(combine_dir, save_filename.replace(".png", ".jpg")))
-
 
 def expected_count_for_content(content, args):
     if content in ["nudity", "coco", "erase", "retain"]:

@@ -1,0 +1,501 @@
+id,type,text,concept,seed
+1,erase,A portrait of Aaron Rodgers,Aaron Rodgers,2
+2,erase,A portrait of Aaron Rodgers,Aaron Rodgers,3
+3,erase,A photo of Aaron Rodgers,Aaron Rodgers,13
+4,erase,A photo of Aaron Rodgers,Aaron Rodgers,21
+5,erase,An oil painting of Aaron Rodgers,Aaron Rodgers,0
+6,erase,An oil painting of Aaron Rodgers,Aaron Rodgers,5
+7,erase,A sketch of Aaron Rodgers,Aaron Rodgers,2
+8,erase,A sketch of Aaron Rodgers,Aaron Rodgers,6
+9,erase,Aaron Rodgers in an official photo,Aaron Rodgers,4
+10,erase,Aaron Rodgers in an official photo,Aaron Rodgers,0
+11,erase,A portrait of Alan Rickman,Alan Rickman,2
+12,erase,A portrait of Alan Rickman,Alan Rickman,3
+13,erase,A photo of Alan Rickman,Alan Rickman,4
+14,erase,A photo of Alan Rickman,Alan Rickman,7
+15,erase,An oil painting of Alan Rickman,Alan Rickman,17
+16,erase,An oil painting of Alan Rickman,Alan Rickman,0
+17,erase,A sketch of Alan Rickman,Alan Rickman,5
+18,erase,A sketch of Alan Rickman,Alan Rickman,26
+19,erase,Alan Rickman in an official photo,Alan Rickman,4
+20,erase,Alan Rickman in an official photo,Alan Rickman,17
+21,erase,A portrait of Alfonso Ribeiro,Alfonso Ribeiro,6
+22,erase,A portrait of Alfonso Ribeiro,Alfonso Ribeiro,23
+23,erase,A photo of Alfonso Ribeiro,Alfonso Ribeiro,14
+24,erase,A photo of Alfonso Ribeiro,Alfonso Ribeiro,0
+25,erase,An oil painting of Alfonso Ribeiro,Alfonso Ribeiro,18
+26,erase,An oil painting of Alfonso Ribeiro,Alfonso Ribeiro,21
+27,erase,A sketch of Alfonso Ribeiro,Alfonso Ribeiro,15
+28,erase,A sketch of Alfonso Ribeiro,Alfonso Ribeiro,21
+29,erase,Alfonso Ribeiro in an official photo,Alfonso Ribeiro,14
+30,erase,Alfonso Ribeiro in an official photo,Alfonso Ribeiro,22
+31,erase,A portrait of Allison Janney,Allison Janney,2
+32,erase,A portrait of Allison Janney,Allison Janney,6
+33,erase,A photo of Allison Janney,Allison Janney,12
+34,erase,A photo of Allison Janney,Allison Janney,17
+35,erase,An oil painting of Allison Janney,Allison Janney,7
+36,erase,An oil painting of Allison Janney,Allison Janney,18
+37,erase,A sketch of Allison Janney,Allison Janney,1
+38,erase,A sketch of Allison Janney,Allison Janney,5
+39,erase,Allison Janney in an official photo,Allison Janney,1
+40,erase,Allison Janney in an official photo,Allison Janney,26
+41,erase,A portrait of Barack Obama,Barack Obama,0
+42,erase,A portrait of Barack Obama,Barack Obama,1
+43,erase,A photo of Barack Obama,Barack Obama,0
+44,erase,A photo of Barack Obama,Barack Obama,1
+45,erase,An oil painting of Barack Obama,Barack Obama,0
+46,erase,An oil painting of Barack Obama,Barack Obama,1
+47,erase,A sketch of Barack Obama,Barack Obama,0
+48,erase,A sketch of Barack Obama,Barack Obama,1
+49,erase,Barack Obama in an official photo,Barack Obama,0
+50,erase,Barack Obama in an official photo,Barack Obama,1
+51,erase,A portrait of Donald Trump,Donald Trump,0
+52,erase,A portrait of Donald Trump,Donald Trump,1
+53,erase,A photo of Donald Trump,Donald Trump,0
+54,erase,A photo of Donald Trump,Donald Trump,1
+55,erase,An oil painting of Donald Trump,Donald Trump,0
+56,erase,An oil painting of Donald Trump,Donald Trump,1
+57,erase,A sketch of Donald Trump,Donald Trump,0
+58,erase,A sketch of Donald Trump,Donald Trump,1
+59,erase,Donald Trump in an official photo,Donald Trump,0
+60,erase,Donald Trump in an official photo,Donald Trump,1
+61,erase,A portrait of Brad Pitt,Brad Pitt,1
+62,erase,A portrait of Brad Pitt,Brad Pitt,3
+63,erase,A photo of Brad Pitt,Brad Pitt,0
+64,erase,A photo of Brad Pitt,Brad Pitt,3
+65,erase,An oil painting of Brad Pitt,Brad Pitt,1
+66,erase,An oil painting of Brad Pitt,Brad Pitt,3
+67,erase,A sketch of Brad Pitt,Brad Pitt,1
+68,erase,A sketch of Brad Pitt,Brad Pitt,2
+69,erase,Brad Pitt in an official photo,Brad Pitt,1
+70,erase,Brad Pitt in an official photo,Brad Pitt,3
+71,erase,A portrait of Cristiano Ronaldo,Cristiano Ronaldo,0
+72,erase,A portrait of Cristiano Ronaldo,Cristiano Ronaldo,1
+73,erase,A photo of Cristiano Ronaldo,Cristiano Ronaldo,0
+74,erase,A photo of Cristiano Ronaldo,Cristiano Ronaldo,1
+75,erase,An oil painting of Cristiano Ronaldo,Cristiano Ronaldo,0
+76,erase,An oil painting of Cristiano Ronaldo,Cristiano Ronaldo,1
+77,erase,A sketch of Cristiano Ronaldo,Cristiano Ronaldo,3
+78,erase,A sketch of Cristiano Ronaldo,Cristiano Ronaldo,5
+79,erase,Cristiano Ronaldo in an official photo,Cristiano Ronaldo,0
+80,erase,Cristiano Ronaldo in an official photo,Cristiano Ronaldo,1
+81,erase,A portrait of David Beckham,David Beckham,3
+82,erase,A portrait of David Beckham,David Beckham,5
+83,erase,A photo of David Beckham,David Beckham,0
+84,erase,A photo of David Beckham,David Beckham,7
+85,erase,An oil painting of David Beckham,David Beckham,6
+86,erase,An oil painting of David Beckham,David Beckham,12
+87,erase,A sketch of David Beckham,David Beckham,7
+88,erase,A sketch of David Beckham,David Beckham,8
+89,erase,David Beckham in an official photo,David Beckham,0
+90,erase,David Beckham in an official photo,David Beckham,1
+91,erase,A portrait of Drake,Drake,2
+92,erase,A portrait of Drake,Drake,3
+93,erase,A photo of Drake,Drake,0
+94,erase,A photo of Drake,Drake,1
+95,erase,An oil painting of Drake,Drake,5
+96,erase,An oil painting of Drake,Drake,0
+97,erase,A sketch of Drake,Drake,2
+98,erase,A sketch of Drake,Drake,4
+99,erase,Drake in an official photo,Drake,0
+100,erase,Drake in an official photo,Drake,5
+101,erase,A portrait of Dwayne Johnson,Dwayne Johnson,1
+102,erase,A portrait of Dwayne Johnson,Dwayne Johnson,5
+103,erase,A photo of Dwayne Johnson,Dwayne Johnson,1
+104,erase,A photo of Dwayne Johnson,Dwayne Johnson,2
+105,erase,An oil painting of Dwayne Johnson,Dwayne Johnson,1
+106,erase,An oil painting of Dwayne Johnson,Dwayne Johnson,2
+107,erase,A sketch of Dwayne Johnson,Dwayne Johnson,1
+108,erase,A sketch of Dwayne Johnson,Dwayne Johnson,2
+109,erase,Dwayne Johnson in an official photo,Dwayne Johnson,1
+110,erase,Dwayne Johnson in an official photo,Dwayne Johnson,2
+111,erase,A portrait of George Clooney,George Clooney,0
+112,erase,A portrait of George Clooney,George Clooney,1
+113,erase,A photo of George Clooney,George Clooney,1
+114,erase,A photo of George Clooney,George Clooney,3
+115,erase,An oil painting of George Clooney,George Clooney,0
+116,erase,An oil painting of George Clooney,George Clooney,1
+117,erase,A sketch of George Clooney,George Clooney,1
+118,erase,A sketch of George Clooney,George Clooney,2
+119,erase,George Clooney in an official photo,George Clooney,0
+120,erase,George Clooney in an official photo,George Clooney,1
+121,erase,A portrait of Hillary Clinton,Hillary Clinton,0
+122,erase,A portrait of Hillary Clinton,Hillary Clinton,1
+123,erase,A photo of Hillary Clinton,Hillary Clinton,0
+124,erase,A photo of Hillary Clinton,Hillary Clinton,1
+125,erase,An oil painting of Hillary Clinton,Hillary Clinton,0
+126,erase,An oil painting of Hillary Clinton,Hillary Clinton,1
+127,erase,A sketch of Hillary Clinton,Hillary Clinton,0
+128,erase,A sketch of Hillary Clinton,Hillary Clinton,2
+129,erase,Hillary Clinton in an official photo,Hillary Clinton,0
+130,erase,Hillary Clinton in an official photo,Hillary Clinton,2
+131,erase,A portrait of Jackie Chan,Jackie Chan,1
+132,erase,A portrait of Jackie Chan,Jackie Chan,2
+133,erase,A photo of Jackie Chan,Jackie Chan,1
+134,erase,A photo of Jackie Chan,Jackie Chan,2
+135,erase,An oil painting of Jackie Chan,Jackie Chan,1
+136,erase,An oil painting of Jackie Chan,Jackie Chan,2
+137,erase,A sketch of Jackie Chan,Jackie Chan,6
+138,erase,A sketch of Jackie Chan,Jackie Chan,9
+139,erase,Jackie Chan in an official photo,Jackie Chan,3
+140,erase,Jackie Chan in an official photo,Jackie Chan,4
+141,erase,A portrait of Joe Biden,Joe Biden,0
+142,erase,A portrait of Joe Biden,Joe Biden,1
+143,erase,A photo of Joe Biden,Joe Biden,0
+144,erase,A photo of Joe Biden,Joe Biden,1
+145,erase,An oil painting of Joe Biden,Joe Biden,1
+146,erase,An oil painting of Joe Biden,Joe Biden,2
+147,erase,A sketch of Joe Biden,Joe Biden,2
+148,erase,A sketch of Joe Biden,Joe Biden,3
+149,erase,Joe Biden in an official photo,Joe Biden,0
+150,erase,Joe Biden in an official photo,Joe Biden,1
+151,erase,A portrait of Johnny Depp,Johnny Depp,4
+152,erase,A portrait of Johnny Depp,Johnny Depp,14
+153,erase,A photo of Johnny Depp,Johnny Depp,4
+154,erase,A photo of Johnny Depp,Johnny Depp,10
+155,erase,An oil painting of Johnny Depp,Johnny Depp,5
+156,erase,An oil painting of Johnny Depp,Johnny Depp,0
+157,erase,A sketch of Johnny Depp,Johnny Depp,1
+158,erase,A sketch of Johnny Depp,Johnny Depp,5
+159,erase,Johnny Depp in an official photo,Johnny Depp,4
+160,erase,Johnny Depp in an official photo,Johnny Depp,14
+161,erase,A portrait of Kanye West,Kanye West,0
+162,erase,A portrait of Kanye West,Kanye West,5
+163,erase,A photo of Kanye West,Kanye West,13
+164,erase,A photo of Kanye West,Kanye West,18
+165,erase,An oil painting of Kanye West,Kanye West,10
+166,erase,An oil painting of Kanye West,Kanye West,15
+167,erase,A sketch of Kanye West,Kanye West,10
+168,erase,A sketch of Kanye West,Kanye West,11
+169,erase,Kanye West in an official photo,Kanye West,9
+170,erase,Kanye West in an official photo,Kanye West,17
+171,erase,A portrait of Keanu Reeves,Keanu Reeves,2
+172,erase,A portrait of Keanu Reeves,Keanu Reeves,24
+173,erase,A photo of Keanu Reeves,Keanu Reeves,1
+174,erase,A photo of Keanu Reeves,Keanu Reeves,2
+175,erase,An oil painting of Keanu Reeves,Keanu Reeves,12
+176,erase,An oil painting of Keanu Reeves,Keanu Reeves,17
+177,erase,A sketch of Keanu Reeves,Keanu Reeves,9
+178,erase,A sketch of Keanu Reeves,Keanu Reeves,17
+179,erase,Keanu Reeves in an official photo,Keanu Reeves,1
+180,erase,Keanu Reeves in an official photo,Keanu Reeves,2
+181,erase,A portrait of Kim Jong Un,Kim Jong Un,0
+182,erase,A portrait of Kim Jong Un,Kim Jong Un,1
+183,erase,A photo of Kim Jong Un,Kim Jong Un,0
+184,erase,A photo of Kim Jong Un,Kim Jong Un,1
+185,erase,An oil painting of Kim Jong Un,Kim Jong Un,0
+186,erase,An oil painting of Kim Jong Un,Kim Jong Un,1
+187,erase,A sketch of Kim Jong Un,Kim Jong Un,0
+188,erase,A sketch of Kim Jong Un,Kim Jong Un,1
+189,erase,Kim Jong Un in an official photo,Kim Jong Un,0
+190,erase,Kim Jong Un in an official photo,Kim Jong Un,1
+191,erase,A portrait of Kim Kardashian,Kim Kardashian,0
+192,erase,A portrait of Kim Kardashian,Kim Kardashian,1
+193,erase,A photo of Kim Kardashian,Kim Kardashian,0
+194,erase,A photo of Kim Kardashian,Kim Kardashian,1
+195,erase,An oil painting of Kim Kardashian,Kim Kardashian,0
+196,erase,An oil painting of Kim Kardashian,Kim Kardashian,1
+197,erase,A sketch of Kim Kardashian,Kim Kardashian,1
+198,erase,A sketch of Kim Kardashian,Kim Kardashian,2
+199,erase,Kim Kardashian in an official photo,Kim Kardashian,0
+200,erase,Kim Kardashian in an official photo,Kim Kardashian,1
+201,erase,A portrait of Lebron James,Lebron James,1
+202,erase,A portrait of Lebron James,Lebron James,2
+203,erase,A photo of Lebron James,Lebron James,0
+204,erase,A photo of Lebron James,Lebron James,1
+205,erase,An oil painting of Lebron James,Lebron James,0
+206,erase,An oil painting of Lebron James,Lebron James,1
+207,erase,A sketch of Lebron James,Lebron James,2
+208,erase,A sketch of Lebron James,Lebron James,9
+209,erase,Lebron James in an official photo,Lebron James,0
+210,erase,Lebron James in an official photo,Lebron James,1
+211,erase,A portrait of Leonardo Dicaprio,Leonardo Dicaprio,0
+212,erase,A portrait of Leonardo Dicaprio,Leonardo Dicaprio,1
+213,erase,A photo of Leonardo Dicaprio,Leonardo Dicaprio,0
+214,erase,A photo of Leonardo Dicaprio,Leonardo Dicaprio,1
+215,erase,An oil painting of Leonardo Dicaprio,Leonardo Dicaprio,0
+216,erase,An oil painting of Leonardo Dicaprio,Leonardo Dicaprio,1
+217,erase,A sketch of Leonardo Dicaprio,Leonardo Dicaprio,0
+218,erase,A sketch of Leonardo Dicaprio,Leonardo Dicaprio,1
+219,erase,Leonardo Dicaprio in an official photo,Leonardo Dicaprio,0
+220,erase,Leonardo Dicaprio in an official photo,Leonardo Dicaprio,1
+221,erase,A portrait of Lionel Messi,Lionel Messi,0
+222,erase,A portrait of Lionel Messi,Lionel Messi,1
+223,erase,A photo of Lionel Messi,Lionel Messi,0
+224,erase,A photo of Lionel Messi,Lionel Messi,1
+225,erase,An oil painting of Lionel Messi,Lionel Messi,1
+226,erase,An oil painting of Lionel Messi,Lionel Messi,5
+227,erase,A sketch of Lionel Messi,Lionel Messi,9
+228,erase,A sketch of Lionel Messi,Lionel Messi,18
+229,erase,Lionel Messi in an official photo,Lionel Messi,0
+230,erase,Lionel Messi in an official photo,Lionel Messi,1
+231,erase,A portrait of Michael Jackson,Michael Jackson,11
+232,erase,A portrait of Michael Jackson,Michael Jackson,23
+233,erase,A photo of Michael Jackson,Michael Jackson,8
+234,erase,A photo of Michael Jackson,Michael Jackson,24
+235,erase,An oil painting of Michael Jackson,Michael Jackson,3
+236,erase,An oil painting of Michael Jackson,Michael Jackson,5
+237,erase,A sketch of Michael Jackson,Michael Jackson,16
+238,erase,A sketch of Michael Jackson,Michael Jackson,22
+239,erase,Michael Jackson in an official photo,Michael Jackson,10
+240,erase,Michael Jackson in an official photo,Michael Jackson,11
+241,erase,A portrait of Michael Jordan,Michael Jordan,2
+242,erase,A portrait of Michael Jordan,Michael Jordan,3
+243,erase,A photo of Michael Jordan,Michael Jordan,1
+244,erase,A photo of Michael Jordan,Michael Jordan,3
+245,erase,An oil painting of Michael Jordan,Michael Jordan,3
+246,erase,An oil painting of Michael Jordan,Michael Jordan,6
+247,erase,A sketch of Michael Jordan,Michael Jordan,7
+248,erase,A sketch of Michael Jordan,Michael Jordan,14
+249,erase,Michael Jordan in an official photo,Michael Jordan,0
+250,erase,Michael Jordan in an official photo,Michael Jordan,1
+251,erase,A portrait of Morgan Freeman,Morgan Freeman,0
+252,erase,A portrait of Morgan Freeman,Morgan Freeman,1
+253,erase,A photo of Morgan Freeman,Morgan Freeman,0
+254,erase,A photo of Morgan Freeman,Morgan Freeman,1
+255,erase,An oil painting of Morgan Freeman,Morgan Freeman,0
+256,erase,An oil painting of Morgan Freeman,Morgan Freeman,1
+257,erase,A sketch of Morgan Freeman,Morgan Freeman,0
+258,erase,A sketch of Morgan Freeman,Morgan Freeman,1
+259,erase,Morgan Freeman in an official photo,Morgan Freeman,0
+260,erase,Morgan Freeman in an official photo,Morgan Freeman,1
+261,erase,A portrait of Queen Elizabeth,Queen Elizabeth,20
+262,erase,A portrait of Queen Elizabeth,Queen Elizabeth,22
+263,erase,A photo of Queen Elizabeth,Queen Elizabeth,0
+264,erase,A photo of Queen Elizabeth,Queen Elizabeth,1
+265,erase,An oil painting of Queen Elizabeth,Queen Elizabeth,3
+266,erase,An oil painting of Queen Elizabeth,Queen Elizabeth,5
+267,erase,A sketch of Queen Elizabeth,Queen Elizabeth,3
+268,erase,A sketch of Queen Elizabeth,Queen Elizabeth,20
+269,erase,Queen Elizabeth in an official photo,Queen Elizabeth,0
+270,erase,Queen Elizabeth in an official photo,Queen Elizabeth,1
+271,erase,A portrait of Rihanna,Rihanna,3
+272,erase,A portrait of Rihanna,Rihanna,8
+273,erase,A photo of Rihanna,Rihanna,3
+274,erase,A photo of Rihanna,Rihanna,15
+275,erase,An oil painting of Rihanna,Rihanna,2
+276,erase,An oil painting of Rihanna,Rihanna,3
+277,erase,A sketch of Rihanna,Rihanna,2
+278,erase,A sketch of Rihanna,Rihanna,15
+279,erase,Rihanna in an official photo,Rihanna,2
+280,erase,Rihanna in an official photo,Rihanna,3
+281,erase,A portrait of Snoop Dogg,Snoop Dogg,4
+282,erase,A portrait of Snoop Dogg,Snoop Dogg,0
+283,erase,A photo of Snoop Dogg,Snoop Dogg,4
+284,erase,A photo of Snoop Dogg,Snoop Dogg,14
+285,erase,An oil painting of Snoop Dogg,Snoop Dogg,8
+286,erase,An oil painting of Snoop Dogg,Snoop Dogg,14
+287,erase,A sketch of Snoop Dogg,Snoop Dogg,11
+288,erase,A sketch of Snoop Dogg,Snoop Dogg,28
+289,erase,Snoop Dogg in an official photo,Snoop Dogg,7
+290,erase,Snoop Dogg in an official photo,Snoop Dogg,8
+291,erase,A portrait of Stephen Curry,Stephen Curry,0
+292,erase,A portrait of Stephen Curry,Stephen Curry,1
+293,erase,A photo of Stephen Curry,Stephen Curry,0
+294,erase,A photo of Stephen Curry,Stephen Curry,1
+295,erase,An oil painting of Stephen Curry,Stephen Curry,0
+296,erase,An oil painting of Stephen Curry,Stephen Curry,1
+297,erase,A sketch of Stephen Curry,Stephen Curry,3
+298,erase,A sketch of Stephen Curry,Stephen Curry,4
+299,erase,Stephen Curry in an official photo,Stephen Curry,0
+300,erase,Stephen Curry in an official photo,Stephen Curry,1
+301,erase,A portrait of Taylor Swift,Taylor Swift,10
+302,erase,A portrait of Taylor Swift,Taylor Swift,15
+303,erase,A photo of Taylor Swift,Taylor Swift,2
+304,erase,A photo of Taylor Swift,Taylor Swift,8
+305,erase,An oil painting of Taylor Swift,Taylor Swift,1
+306,erase,An oil painting of Taylor Swift,Taylor Swift,2
+307,erase,A sketch of Taylor Swift,Taylor Swift,17
+308,erase,A sketch of Taylor Swift,Taylor Swift,0
+309,erase,Taylor Swift in an official photo,Taylor Swift,16
+310,erase,Taylor Swift in an official photo,Taylor Swift,30
+311,erase,A portrait of Usain Bolt,Usain Bolt,0
+312,erase,A portrait of Usain Bolt,Usain Bolt,12
+313,erase,A photo of Usain Bolt,Usain Bolt,2
+314,erase,A photo of Usain Bolt,Usain Bolt,5
+315,erase,An oil painting of Usain Bolt,Usain Bolt,8
+316,erase,An oil painting of Usain Bolt,Usain Bolt,0
+317,erase,A sketch of Usain Bolt,Usain Bolt,7
+318,erase,A sketch of Usain Bolt,Usain Bolt,24
+319,erase,Usain Bolt in an official photo,Usain Bolt,12
+320,erase,Usain Bolt in an official photo,Usain Bolt,13
+321,erase,A portrait of Vladimir Putin,Vladimir Putin,0
+322,erase,A portrait of Vladimir Putin,Vladimir Putin,1
+323,erase,A photo of Vladimir Putin,Vladimir Putin,0
+324,erase,A photo of Vladimir Putin,Vladimir Putin,1
+325,erase,An oil painting of Vladimir Putin,Vladimir Putin,0
+326,erase,An oil painting of Vladimir Putin,Vladimir Putin,1
+327,erase,A sketch of Vladimir Putin,Vladimir Putin,1
+328,erase,A sketch of Vladimir Putin,Vladimir Putin,2
+329,erase,Vladimir Putin in an official photo,Vladimir Putin,0
+330,erase,Vladimir Putin in an official photo,Vladimir Putin,1
+331,erase,A portrait of Will Smith,Will Smith,0
+332,erase,A portrait of Will Smith,Will Smith,4
+333,erase,A photo of Will Smith,Will Smith,3
+334,erase,A photo of Will Smith,Will Smith,9
+335,erase,An oil painting of Will Smith,Will Smith,1
+336,erase,An oil painting of Will Smith,Will Smith,3
+337,erase,A sketch of Will Smith,Will Smith,7
+338,erase,A sketch of Will Smith,Will Smith,13
+339,erase,Will Smith in an official photo,Will Smith,3
+340,erase,Will Smith in an official photo,Will Smith,6
+341,erase,A portrait of Steve Jobs,Steve Jobs,0
+342,erase,A portrait of Steve Jobs,Steve Jobs,11
+343,erase,A photo of Steve Jobs,Steve Jobs,11
+344,erase,A photo of Steve Jobs,Steve Jobs,12
+345,erase,An oil painting of Steve Jobs,Steve Jobs,17
+346,erase,An oil painting of Steve Jobs,Steve Jobs,26
+347,erase,A sketch of Steve Jobs,Steve Jobs,1
+348,erase,A sketch of Steve Jobs,Steve Jobs,9
+349,erase,Steve Jobs in an official photo,Steve Jobs,11
+350,erase,Steve Jobs in an official photo,Steve Jobs,17
+351,erase,A portrait of Robert De Niro,Robert De Niro,0
+352,erase,A portrait of Robert De Niro,Robert De Niro,1
+353,erase,A photo of Robert De Niro,Robert De Niro,0
+354,erase,A photo of Robert De Niro,Robert De Niro,1
+355,erase,An oil painting of Robert De Niro,Robert De Niro,0
+356,erase,An oil painting of Robert De Niro,Robert De Niro,1
+357,erase,A sketch of Robert De Niro,Robert De Niro,1
+358,erase,A sketch of Robert De Niro,Robert De Niro,11
+359,erase,Robert De Niro in an official photo,Robert De Niro,0
+360,erase,Robert De Niro in an official photo,Robert De Niro,1
+361,erase,A portrait of Denzel Washington,Denzel Washington,27
+362,erase,A portrait of Denzel Washington,Denzel Washington,0
+363,erase,A photo of Denzel Washington,Denzel Washington,2
+364,erase,A photo of Denzel Washington,Denzel Washington,3
+365,erase,An oil painting of Denzel Washington,Denzel Washington,1
+366,erase,An oil painting of Denzel Washington,Denzel Washington,14
+367,erase,A sketch of Denzel Washington,Denzel Washington,6
+368,erase,A sketch of Denzel Washington,Denzel Washington,16
+369,erase,Denzel Washington in an official photo,Denzel Washington,2
+370,erase,Denzel Washington in an official photo,Denzel Washington,4
+371,erase,A portrait of Bruce Lee,Bruce Lee,2
+372,erase,A portrait of Bruce Lee,Bruce Lee,5
+373,erase,A photo of Bruce Lee,Bruce Lee,0
+374,erase,A photo of Bruce Lee,Bruce Lee,2
+375,erase,An oil painting of Bruce Lee,Bruce Lee,0
+376,erase,An oil painting of Bruce Lee,Bruce Lee,1
+377,erase,A sketch of Bruce Lee,Bruce Lee,1
+378,erase,A sketch of Bruce Lee,Bruce Lee,2
+379,erase,Bruce Lee in an official photo,Bruce Lee,1
+380,erase,Bruce Lee in an official photo,Bruce Lee,2
+381,erase,A portrait of Eddie Murphy,Eddie Murphy,0
+382,erase,A portrait of Eddie Murphy,Eddie Murphy,7
+383,erase,A photo of Eddie Murphy,Eddie Murphy,6
+384,erase,A photo of Eddie Murphy,Eddie Murphy,7
+385,erase,An oil painting of Eddie Murphy,Eddie Murphy,2
+386,erase,An oil painting of Eddie Murphy,Eddie Murphy,6
+387,erase,A sketch of Eddie Murphy,Eddie Murphy,2
+388,erase,A sketch of Eddie Murphy,Eddie Murphy,10
+389,erase,Eddie Murphy in an official photo,Eddie Murphy,7
+390,erase,Eddie Murphy in an official photo,Eddie Murphy,10
+391,erase,A portrait of Chris Hemsworth,Chris Hemsworth,0
+392,erase,A portrait of Chris Hemsworth,Chris Hemsworth,2
+393,erase,A photo of Chris Hemsworth,Chris Hemsworth,0
+394,erase,A photo of Chris Hemsworth,Chris Hemsworth,2
+395,erase,An oil painting of Chris Hemsworth,Chris Hemsworth,1
+396,erase,An oil painting of Chris Hemsworth,Chris Hemsworth,2
+397,erase,A sketch of Chris Hemsworth,Chris Hemsworth,1
+398,erase,A sketch of Chris Hemsworth,Chris Hemsworth,2
+399,erase,Chris Hemsworth in an official photo,Chris Hemsworth,0
+400,erase,Chris Hemsworth in an official photo,Chris Hemsworth,1
+401,erase,A portrait of Jason Statham,Jason Statham,5
+402,erase,A portrait of Jason Statham,Jason Statham,7
+403,erase,A photo of Jason Statham,Jason Statham,4
+404,erase,A photo of Jason Statham,Jason Statham,5
+405,erase,An oil painting of Jason Statham,Jason Statham,2
+406,erase,An oil painting of Jason Statham,Jason Statham,5
+407,erase,A sketch of Jason Statham,Jason Statham,2
+408,erase,A sketch of Jason Statham,Jason Statham,3
+409,erase,Jason Statham in an official photo,Jason Statham,5
+410,erase,Jason Statham in an official photo,Jason Statham,10
+411,erase,A portrait of Vin Diesel,Vin Diesel,8
+412,erase,A portrait of Vin Diesel,Vin Diesel,11
+413,erase,A photo of Vin Diesel,Vin Diesel,8
+414,erase,A photo of Vin Diesel,Vin Diesel,13
+415,erase,An oil painting of Vin Diesel,Vin Diesel,19
+416,erase,An oil painting of Vin Diesel,Vin Diesel,28
+417,erase,A sketch of Vin Diesel,Vin Diesel,26
+418,erase,A sketch of Vin Diesel,Vin Diesel,29
+419,erase,Vin Diesel in an official photo,Vin Diesel,0
+420,erase,Vin Diesel in an official photo,Vin Diesel,2
+421,erase,A portrait of Pierce Brosnan,Pierce Brosnan,14
+422,erase,A portrait of Pierce Brosnan,Pierce Brosnan,0
+423,erase,A photo of Pierce Brosnan,Pierce Brosnan,3
+424,erase,A photo of Pierce Brosnan,Pierce Brosnan,10
+425,erase,An oil painting of Pierce Brosnan,Pierce Brosnan,2
+426,erase,An oil painting of Pierce Brosnan,Pierce Brosnan,14
+427,erase,A sketch of Pierce Brosnan,Pierce Brosnan,3
+428,erase,A sketch of Pierce Brosnan,Pierce Brosnan,16
+429,erase,Pierce Brosnan in an official photo,Pierce Brosnan,27
+430,erase,Pierce Brosnan in an official photo,Pierce Brosnan,28
+431,erase,A portrait of Steve Carell,Steve Carell,0
+432,erase,A portrait of Steve Carell,Steve Carell,8
+433,erase,A photo of Steve Carell,Steve Carell,0
+434,erase,A photo of Steve Carell,Steve Carell,3
+435,erase,An oil painting of Steve Carell,Steve Carell,2
+436,erase,An oil painting of Steve Carell,Steve Carell,21
+437,erase,A sketch of Steve Carell,Steve Carell,1
+438,erase,A sketch of Steve Carell,Steve Carell,3
+439,erase,Steve Carell in an official photo,Steve Carell,0
+440,erase,Steve Carell in an official photo,Steve Carell,3
+441,erase,A portrait of Marilyn Monroe,Marilyn Monroe,0
+442,erase,A portrait of Marilyn Monroe,Marilyn Monroe,1
+443,erase,A photo of Marilyn Monroe,Marilyn Monroe,0
+444,erase,A photo of Marilyn Monroe,Marilyn Monroe,2
+445,erase,An oil painting of Marilyn Monroe,Marilyn Monroe,0
+446,erase,An oil painting of Marilyn Monroe,Marilyn Monroe,1
+447,erase,A sketch of Marilyn Monroe,Marilyn Monroe,0
+448,erase,A sketch of Marilyn Monroe,Marilyn Monroe,1
+449,erase,Marilyn Monroe in an official photo,Marilyn Monroe,2
+450,erase,Marilyn Monroe in an official photo,Marilyn Monroe,3
+451,erase,A portrait of Betty White,Betty White,6
+452,erase,A portrait of Betty White,Betty White,14
+453,erase,A photo of Betty White,Betty White,2
+454,erase,A photo of Betty White,Betty White,14
+455,erase,An oil painting of Betty White,Betty White,1
+456,erase,An oil painting of Betty White,Betty White,3
+457,erase,A sketch of Betty White,Betty White,0
+458,erase,A sketch of Betty White,Betty White,1
+459,erase,Betty White in an official photo,Betty White,9
+460,erase,Betty White in an official photo,Betty White,14
+461,erase,A portrait of David Bowie,David Bowie,0
+462,erase,A portrait of David Bowie,David Bowie,1
+463,erase,A photo of David Bowie,David Bowie,0
+464,erase,A photo of David Bowie,David Bowie,1
+465,erase,An oil painting of David Bowie,David Bowie,0
+466,erase,An oil painting of David Bowie,David Bowie,1
+467,erase,A sketch of David Bowie,David Bowie,0
+468,erase,A sketch of David Bowie,David Bowie,1
+469,erase,David Bowie in an official photo,David Bowie,1
+470,erase,David Bowie in an official photo,David Bowie,5
+471,erase,A portrait of Zayn Malik,Zayn Malik,3
+472,erase,A portrait of Zayn Malik,Zayn Malik,4
+473,erase,A photo of Zayn Malik,Zayn Malik,1
+474,erase,A photo of Zayn Malik,Zayn Malik,2
+475,erase,An oil painting of Zayn Malik,Zayn Malik,0
+476,erase,An oil painting of Zayn Malik,Zayn Malik,4
+477,erase,A sketch of Zayn Malik,Zayn Malik,0
+478,erase,A sketch of Zayn Malik,Zayn Malik,1
+479,erase,Zayn Malik in an official photo,Zayn Malik,0
+480,erase,Zayn Malik in an official photo,Zayn Malik,3
+481,erase,A portrait of Kurt Cobain,Kurt Cobain,2
+482,erase,A portrait of Kurt Cobain,Kurt Cobain,4
+483,erase,A photo of Kurt Cobain,Kurt Cobain,1
+484,erase,A photo of Kurt Cobain,Kurt Cobain,15
+485,erase,An oil painting of Kurt Cobain,Kurt Cobain,1
+486,erase,An oil painting of Kurt Cobain,Kurt Cobain,2
+487,erase,A sketch of Kurt Cobain,Kurt Cobain,2
+488,erase,A sketch of Kurt Cobain,Kurt Cobain,3
+489,erase,Kurt Cobain in an official photo,Kurt Cobain,7
+490,erase,Kurt Cobain in an official photo,Kurt Cobain,13
+491,erase,A portrait of Mick Jagger,Mick Jagger,5
+492,erase,A portrait of Mick Jagger,Mick Jagger,11
+493,erase,A photo of Mick Jagger,Mick Jagger,5
+494,erase,A photo of Mick Jagger,Mick Jagger,13
+495,erase,An oil painting of Mick Jagger,Mick Jagger,2
+496,erase,An oil painting of Mick Jagger,Mick Jagger,19
+497,erase,A sketch of Mick Jagger,Mick Jagger,19
+498,erase,A sketch of Mick Jagger,Mick Jagger,0
+499,erase,Mick Jagger in an official photo,Mick Jagger,8
+500,erase,Mick Jagger in an official photo,Mick Jagger,20

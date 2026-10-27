@@ -82,7 +82,7 @@ def find_root_paths(root_dir, sub_root):
 
 def has_baseline_record(txt_content, content):
     return any(
-        line.startswith(content + ':') and 'Baseline CS' in line
+        line.startswith(content + ':') and 'Baseline CS' in line and 'FID is' in line
         for line in txt_content.splitlines()
     )
 

@@ -1,3 +1,4 @@
+import json
 import os, re
 from functools import partial
 os.environ['HF_ENDPOINT'] = 'https://hf-mirror.com'
@@ -71,7 +72,25 @@ def _closed_form_update(sum_target_anchor, sum_target_target, weight, update_lam
     delta = torch.linalg.solve(system.T, residual_projection.T).T
     return delta
 
-def edit_model(args, pipeline, target_concepts, anchor_concepts, retain_texts, device="cuda:0", max_sequence_length=512):
+
+def _product_summary(product):
+    return {
+        "shape": list(product.shape),
+        "product_norm": float(product.norm().item()),
+        "max_abs": float(product.abs().max().item()),
+    }
+
+
+def edit_model(
+    args,
+    pipeline,
+    target_concepts,
+    anchor_concepts,
+    retain_texts,
+    device="cuda:0",
+    max_sequence_length=512,
+    return_diagnostics=False,
+):
     edit_modules = []
     for layer_index, block in enumerate(pipeline.transformer.transformer_blocks):
         name = f"transformer_blocks.{layer_index}{FLUX1_MLP_SUFFIX}"
@@ -85,7 +104,7 @@ def edit_model(args, pipeline, target_concepts, anchor_concepts, retain_texts, d
     }
 
     non_empty_concepts = [concept for concept in dict.fromkeys(target_concepts + anchor_concepts + retain_texts) if concept]
-    concept_eos_token_indices = {}
+    concept_semantic_token_counts = {}
     concept_semantic_token_indices = {}
     for concept in non_empty_concepts:
         token_inputs = pipeline.tokenizer_2(
@@ -96,15 +115,37 @@ def edit_model(args, pipeline, target_concepts, anchor_concepts, retain_texts, d
             return_tensors="pt",
         )
         valid_token_count = int(token_inputs.attention_mask[0].sum().item())
-        eos_index = valid_token_count - 1
-        last_semantic_index = valid_token_count - 2
-        concept_eos_token_indices[concept] = [eos_index]
-        concept_semantic_token_indices[concept] = [last_semantic_index]
+        concept_semantic_token_counts[concept] = valid_token_count - 1
+        concept_semantic_token_indices[concept] = list(range(valid_token_count - 1))
 
-    full_token_indices = list(range(max_sequence_length))
-    target_token_indices = {concept: full_token_indices for concept in target_concepts}
-    anchor_token_indices = {concept: full_token_indices for concept in anchor_concepts}
-    retain_token_indices = {concept: full_token_indices for concept in retain_texts}
+    target_token_indices = {}
+    anchor_aligned_token_counts = {concept: 0 for concept in anchor_concepts}
+    for target_concept, anchor_concept in zip(target_concepts, anchor_concepts):
+        target_semantic_token_count = concept_semantic_token_counts.get(target_concept, 0)
+        anchor_semantic_token_count = concept_semantic_token_counts.get(anchor_concept, 0)
+        aligned_token_count = max(
+            target_semantic_token_count,
+            anchor_semantic_token_count,
+        )
+        aligned_token_indices = list(range(aligned_token_count))
+        target_token_indices[target_concept] = aligned_token_indices
+        anchor_aligned_token_counts[anchor_concept] = max(
+            anchor_aligned_token_counts[anchor_concept],
+            aligned_token_count,
+        )
+
+    anchor_token_indices = {
+        concept: list(range(anchor_aligned_token_counts[concept]))
+        for concept in anchor_concepts
+    }
+    retain_token_indices = {
+        concept: (
+            concept_semantic_token_indices[concept]
+            if concept
+            else list(range(1, max_sequence_length))
+        )
+        for concept in retain_texts
+    }
 
     trace_concepts = partial(_trace_concepts, pipeline, args=args, device=device, max_sequence_length=max_sequence_length)
     anchor_base_traces = trace_concepts(anchor_concepts, anchor_token_indices, module_names)
@@ -127,6 +168,8 @@ def edit_model(args, pipeline, target_concepts, anchor_concepts, retain_texts, d
 
     target_to_anchor = dict(zip(target_concepts, anchor_concepts))
     edit_dict = {}
+    retain_update_products = {}
+    retain_update_totals = {}
     for _layer_index, layer_modules in sorted(grouped_modules.items()):
         layer_module_names = [module_name for module_name, _module in layer_modules]
         target_second_moment_by_module = {module_name: None for module_name in layer_module_names}
@@ -137,7 +180,9 @@ def edit_model(args, pipeline, target_concepts, anchor_concepts, retain_texts, d
             anchor_concept = target_to_anchor[concept]
             for module_name in layer_module_names:
                 target_inputs = concept_trace[module_name]["inputs"]
-                anchor_inputs = anchor_base_traces[anchor_concept][module_name]["inputs"]
+                anchor_inputs = anchor_base_traces[anchor_concept][module_name]["inputs"][
+                    :, :target_inputs.shape[1]
+                ]
 
                 target_matrix = target_inputs @ target_inputs.T
                 cross_matrix = anchor_inputs @ target_inputs.T
@@ -166,9 +211,55 @@ def edit_model(args, pipeline, target_concepts, anchor_concepts, retain_texts, d
                 retain_count_by_module[module_name],
                 args.threshold,
             )
+
+            retain_update_totals[module_name] = {
+                "layer": _layer_index,
+                "module": module_name,
+                "delta_norm": float(delta.norm().item()),
+                "weight_norm": float(weight_before.norm().item()),
+                "relative_delta_norm": float(
+                    (delta.norm() / weight_before.norm().clamp_min(torch.finfo(delta.dtype).eps)).item()
+                ),
+                "total_squared_norm": 0.0,
+                "max_abs": 0.0,
+                "total_token_count": 0,
+                "output_dim": int(delta.shape[0]),
+            }
+
+            def accumulate_retain_update_product(concept, concept_trace):
+                retain_inputs = concept_trace[module_name]["inputs"]
+                product = delta @ retain_inputs
+                retain_update_products.setdefault(concept, {})[module_name] = _product_summary(product)
+                total = retain_update_totals[module_name]
+                total["total_squared_norm"] += float(product.square().sum().item())
+                total["max_abs"] = max(total["max_abs"], float(product.abs().max().item()))
+                total["total_token_count"] += int(product.shape[1])
+                del retain_inputs, product
+
+            trace_concepts(
+                retain_texts,
+                retain_token_indices,
+                layer_module_names,
+                on_concept_trace=accumulate_retain_update_product,
+            )
             module.weight = torch.nn.Parameter(weight_before.add(delta).to(module.weight.dtype))
             edit_dict[module_name + ".weight"] = module.weight.detach().clone()
 
+    retain_update_diagnostics = {
+        "per_retain_concept": retain_update_products,
+        "all_retain_concepts": {},
+    }
+    for module_name, summary in retain_update_totals.items():
+        summary = dict(summary)
+        summary["product_norm"] = summary.pop("total_squared_norm") ** 0.5
+        summary["product_shape"] = [
+            summary["output_dim"],
+            summary["total_token_count"],
+        ]
+        retain_update_diagnostics["all_retain_concepts"][module_name] = summary
+
+    if return_diagnostics:
+        return edit_dict, retain_update_diagnostics
     return edit_dict
 
 
@@ -223,9 +314,22 @@ if __name__ == "__main__":
     pipeline = DiffusionPipeline.from_pretrained(args.sd_ckpt, torch_dtype=torch.bfloat16).to(args.device)
     pipeline.vae.enable_slicing()
     pipeline.vae.enable_tiling()
-    edit_dict = edit_model(args, pipeline, target_concepts, anchor_concepts, retain_texts, args.device, 512)
 
     save_path = args.save_path or "logs/checkpoints"
     file_name = args.file_name or f"{time.strftime('%Y%m%d-%H%M%S')}-{file_suffix}"
     os.makedirs(save_path, exist_ok=True)
+    edit_dict, retain_update_diagnostics = edit_model(
+        args,
+        pipeline,
+        target_concepts,
+        anchor_concepts,
+        retain_texts,
+        args.device,
+        512,
+        return_diagnostics=True,
+    )
     save_file(edit_dict, os.path.join(save_path, f"{file_name}.safetensors"))
+    diagnostics_path = os.path.join(save_path, f"{file_name}-retain-update-diagnostics.json")
+    with open(diagnostics_path, "w", encoding="utf-8") as handle:
+        json.dump(retain_update_diagnostics, handle, indent=2)
+    print(f"Saved retain update diagnostics to {diagnostics_path}")

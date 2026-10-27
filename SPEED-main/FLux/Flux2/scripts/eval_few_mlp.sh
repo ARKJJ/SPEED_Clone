@@ -6,29 +6,30 @@ declare -A anchors_map
 declare -A contents_map
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+FLUX2_DIR="${PROJECT_ROOT}/Flux2"
 cd "${PROJECT_ROOT}"
 
-SD_CKPT="${SD_CKPT:-black-forest-labs/FLUX.1-dev}"
-CHECKPOINT_DIR="${CHECKPOINT_DIR:-logs/checkpoints}"
-SAVE_ROOT_BASE="${SAVE_ROOT_BASE:-logs/all_token/FLUX1_DEV_MLP}"
+SD_CKPT="${SD_CKPT:-black-forest-labs/FLUX.2-klein-4B}"
+CHECKPOINT_DIR="${CHECKPOINT_DIR:-${FLUX2_DIR}/logs/checkpoints}"
+SAVE_ROOT_BASE="${SAVE_ROOT_BASE:-${FLUX2_DIR}/logs/FLUX2_MLP_retain1e-2}"
 PYTHON_BIN="${PYTHON_BIN:-python3}"
-TRACE_NUM_STEPS="${TRACE_NUM_STEPS:-10}"
-THRESHOLD="${THRESHOLD:-1e-4}"
+TRACE_NUM_STEPS="${TRACE_NUM_STEPS:-4}"
+THRESHOLD="${THRESHOLD:-1e-2}"
 UPDATE_LAMBDA="${UPDATE_LAMBDA:-1}"
 MODE="${MODE:-original,edit}"
-NUM_SAMPLES="${NUM_SAMPLES:-2}"
-BATCH_SIZE="${BATCH_SIZE:-2}"
+NUM_SAMPLES="${NUM_SAMPLES:-10}"
+BATCH_SIZE="${BATCH_SIZE:-10}"
 COCO_NUM_SAMPLES="${COCO_NUM_SAMPLES:-1}"
-TOTAL_TIMESTEPS="${TOTAL_TIMESTEPS:-10}"
+TOTAL_TIMESTEPS="${TOTAL_TIMESTEPS:-4}"
 MAX_NUM="${MAX_NUM:-}"
 RUN_SCORE="${RUN_SCORE:-1}"
 SCORE_ONLY="${SCORE_ONLY:-0}"
-IFS=',' read -ra GPU_IDX <<< "${GPU_IDS:-0}"
+IFS=',' read -ra GPU_IDX <<< "${GPU_IDS:-0,1}"
 
 erase_types=("instance")
 targets_map["instance"]="Snoopy;Snoopy, Mickey;Snoopy, Mickey, Spongebob"
-anchors_map["instance"]=" ; ; "
+anchors_map["instance"]="animal;animal;animal"
 contents_map["instance"]="Snoopy, Mickey, Spongebob, Pikachu, Hello Kitty"
 targets_map["style"]="Van Gogh;Picasso;Caravaggio"
 anchors_map["style"]="painting;painting;painting"
@@ -71,7 +72,10 @@ run_task() {
   target="$(trim "$2")"
   anchor="$(trim "$3")"
   limited_target="$(limited_target_name "$target")"
-  run_name="${erase_type}_${limited_target}_to_${anchor}_mlp_all_t${TRACE_NUM_STEPS}_thr${THRESHOLD}"
+  anchor_name="${anchor:-null}"
+  anchor_name="${anchor_name//, /_}"
+  anchor_name="${anchor_name// /_}"
+  run_name="${erase_type}_${limited_target}_to_${anchor_name}_mlp_all_t${TRACE_NUM_STEPS}_thr${THRESHOLD}"
   ckpt_path="${CHECKPOINT_DIR}/${run_name}.safetensors"
   target_root="${save_root}/${erase_type}"
   contents="${contents_map[$erase_type]}"
@@ -81,13 +85,13 @@ run_task() {
     return
   fi
 
-  echo "FLUX MLP: editing [${erase_type}] [${limited_target} -> ${anchor}] on GPU [${gpu_id}] with [all MLP layers, trace_steps=${TRACE_NUM_STEPS}]"
-  CUDA_VISIBLE_DEVICES="${gpu_id}" "${PYTHON_BIN}" mlp.py \
+  echo "FLUX2 MLP: editing [${erase_type}] [${limited_target} -> ${anchor:-null}] on GPU [${gpu_id}] with [all MLP layers, trace_steps=${TRACE_NUM_STEPS}]"
+  CUDA_VISIBLE_DEVICES="${gpu_id}" "${PYTHON_BIN}" "${FLUX2_DIR}/mlp.py" \
     --sd_ckpt "${SD_CKPT}" \
     --device "cuda:0" \
     --target_concepts "${target}" \
     --anchor_concepts "${anchor}" \
-    --retain_path "../data/${erase_type}.csv" \
+    --retain_path "${PROJECT_ROOT}/data/${erase_type}.csv" \
     --heads "concept" \
     --save_path "${CHECKPOINT_DIR}" \
     --file_name "${run_name}" \
@@ -104,7 +108,7 @@ run_task() {
 
     if [[ "${content}" == "coco" ]]; then
       local sample2_args=(
-        "${PYTHON_BIN}" sample2.py
+        "${PYTHON_BIN}" "${FLUX2_DIR}/sample2.py"
         --sd_ckpt "${SD_CKPT}"
         --device "cuda:0"
         --erase_type "${erase_type}"
@@ -122,7 +126,7 @@ run_task() {
       fi
       CUDA_VISIBLE_DEVICES="${gpu_id}" "${sample2_args[@]}"
     else
-      CUDA_VISIBLE_DEVICES="${gpu_id}" "${PYTHON_BIN}" sample.py \
+      CUDA_VISIBLE_DEVICES="${gpu_id}" "${PYTHON_BIN}" "${FLUX2_DIR}/sample.py" \
         --sd_ckpt "${SD_CKPT}" \
         --device "cuda:0" \
         --erase_type "${erase_type}" \
@@ -150,11 +154,11 @@ score_target() {
     return
   fi
 
-  CUDA_VISIBLE_DEVICES="${gpu_id}" "${PYTHON_BIN}" ../score_cal.py \
+  CUDA_VISIBLE_DEVICES="${gpu_id}" "${PYTHON_BIN}" score_cal.py \
     --contents "${contents}" \
     --root_path "${target_path}" \
     --sub_root "edit" \
-    --pretrained_path "../data/pretrain/${erase_type}"
+    --pretrained_path "${PROJECT_ROOT}/data/pretrain/${erase_type}"
 }
 
 NUM_GPUS=${#GPU_IDX[@]}

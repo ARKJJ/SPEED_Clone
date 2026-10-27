@@ -11,7 +11,7 @@ cd "${PROJECT_ROOT}"
 
 SD_CKPT="${SD_CKPT:-black-forest-labs/FLUX.1-dev}"
 CHECKPOINT_DIR="${CHECKPOINT_DIR:-logs/checkpoints}"
-SAVE_ROOT_BASE="${SAVE_ROOT_BASE:-logs/multi_alltoken/FLUX1_MLP_multi}"
+SAVE_ROOT_BASE="${SAVE_ROOT_BASE:-logs/multi_maxtoken_nw_1e-8/FLUX1_MLP_multi}"
 PYTHON_BIN="${PYTHON_BIN:-python3}"
 TRACE_NUM_STEPS="${TRACE_NUM_STEPS:-10}"
 THRESHOLD="${THRESHOLD:-1e-8}"
@@ -25,11 +25,11 @@ GUIDANCE_SCALE="${GUIDANCE_SCALE:-3.5}"
 MAX_NUM="${MAX_NUM:-}"
 RUN_SCORE="${RUN_SCORE:-0}"
 GCD_SCRIPT="${GCD_SCRIPT:-}"
-IFS=',' read -ra GPU_IDX <<< "${GPU_IDS:-0}"
+IFS=',' read -ra GPU_IDX <<< "${GPU_IDS:-1}"
 # ==================================
 
 # Erase Task Config
-erase_types=("10_celebrity" "50_celebrity" "100_celebrity")
+erase_types=("10_celebrity")
 
 # ==================================================================
 targets_map["10_celebrity"]="\
