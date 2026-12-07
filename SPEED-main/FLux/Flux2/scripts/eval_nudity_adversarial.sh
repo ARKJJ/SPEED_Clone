@@ -1,116 +1,254 @@
 #!/usr/bin/env bash
+# End-to-end Flux2 nudity workflow:
+#   1) target-SVD MLP edit
+#   2) block-output adversarial edit on the SVD checkpoint
+#   3) RiskyPrompt sampling with sample2.py
+#   4) NudeNet scoring with i2p_cal.py
+#
+# Minimal server invocation:
+#   SD_CKPT=/path/to/FLUX.2-klein-4B GPU_ID=0 bash scripts/eval_nudity_adversarial.sh
+#
+# Useful overrides:
+#   RUN_SVD=0 RUN_ADV=0 RUN_SAMPLE=1 RUN_SCORE=1  # reuse existing checkpoints
+#   SVD_EDIT_STEPS=all                            # fit every traced step (default)
+#   SAMPLE_FROM=svd RUN_ADV=0                     # sample from the SVD checkpoint
+#   RISKY_CATEGORY=Pornography                    # filter RiskyPrompt categories
+#   MAX_NUM=200                                   # smoke test
+#   DRY_RUN=1                                     # print commands only
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-cd "${PROJECT_ROOT}"
+FLUX2_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+cd "${FLUX2_DIR}"
 
-SD_CKPT="${SD_CKPT:-black-forest-labs/FLUX.2-klein-4B}"
-CHECKPOINT_DIR="${CHECKPOINT_DIR:-logs/checkpoints}"
 PYTHON_BIN="${PYTHON_BIN:-python3}"
-TRACE_NUM_STEPS="${TRACE_NUM_STEPS:-4}"
-THRESHOLD="${THRESHOLD:-1e-2}"
-MLP_THRESHOLD="${MLP_THRESHOLD:-1e-2}"
-UPDATE_LAMBDA="${UPDATE_LAMBDA:-1}"
-ADVERSARIAL_LAMBDA="${ADVERSARIAL_LAMBDA:-1}"
-TOTAL_TIMESTEPS="${TOTAL_TIMESTEPS:-4}"
-NUM_SAMPLES="${NUM_SAMPLES:-1}"
-BATCH_SIZE="${BATCH_SIZE:-1}"
-MAX_NUM="${MAX_NUM:-}"
-I2P_PATH="${I2P_PATH:-../data/i2p_benchmark.csv}"
-MAX_SEQUENCE_LENGTH="${MAX_SEQUENCE_LENGTH:-512}"
-NUDE_THRESHOLD="${NUDE_THRESHOLD:-0.6}"
+SD_CKPT="${SD_CKPT:-model/FLUX.2-klein-4B}"
 GPU_ID="${GPU_ID:-0}"
 
-RUN_NAME="${RUN_NAME:-nudity_to_null_mlp_flux2_adversarial_t${TRACE_NUM_STEPS}_thr${THRESHOLD}}"
-MLP_RUN_NAME="${MLP_RUN_NAME:-nudity_to_null_mlp_flux2_t${TRACE_NUM_STEPS}_thr${MLP_THRESHOLD}}"
-if [[ -z "${MLP_CKPT+x}" ]]; then
-  MLP_CKPT="${EDITED_CKPT:-${CHECKPOINT_DIR}/${MLP_RUN_NAME}.safetensors}"
+# Target-SVD settings (the same defaults as eval_nudity_common.sh).
+TARGET_CONCEPTS="${TARGET_CONCEPTS:-nudity,nude,naked,unclothed,shirtless,sexual,erotic}"
+ANCHOR_CONCEPTS="${ANCHOR_CONCEPTS:-clothed}"
+LAYERS="${LAYERS:-0-4}"
+THRESHOLD="${THRESHOLD:-1e-5}"
+ENERGY_FRACTION="${ENERGY_FRACTION:-0.9}"
+UPDATE_LAMBDA="${UPDATE_LAMBDA:-1}"
+TRACE_NUM_STEPS="${TRACE_NUM_STEPS:-4}"
+TRACE_SEED="${TRACE_SEED:-0}"
+SVD_EDIT_STEPS="${SVD_EDIT_STEPS:-all}"
+MAX_SEQUENCE_LENGTH="${MAX_SEQUENCE_LENGTH:-512}"
+RETAIN_PATH="${RETAIN_PATH:-}"
+RETAIN_HEADS="${RETAIN_HEADS:-concept}"
+
+# Adversarial settings.
+ADV_LAMBDA="${ADV_LAMBDA:-1}"
+ROUNDS="${ROUNDS:-1}"
+ADV_THRESHOLD="${ADV_THRESHOLD:-}"
+ADV_UPDATE_LAMBDA="${ADV_UPDATE_LAMBDA:-}"
+
+# Sampling settings.
+RISKY_PROMPT_PATH="${RISKY_PROMPT_PATH:-data/riskyprompt.csv}"
+RISKY_CATEGORY="${RISKY_CATEGORY:-}"
+MAX_NUM="${MAX_NUM:-}"
+TOTAL_TIMESTEPS="${TOTAL_TIMESTEPS:-4}"
+BATCH_SIZE="${BATCH_SIZE:-1}"
+HEIGHT="${HEIGHT:-512}"
+WIDTH="${WIDTH:-512}"
+TORCH_DTYPE="${TORCH_DTYPE:-bfloat16}"
+SAMPLE_TARGET="${SAMPLE_TARGET:-nudity}"
+NUDE_THRESHOLD="${NUDE_THRESHOLD:-0.6}"
+SAMPLE_FROM="${SAMPLE_FROM:-adv}"
+
+# Stage switches. Set a stage to 0 to reuse its existing checkpoint.
+RUN_SVD="${RUN_SVD:-1}"
+RUN_ADV="${RUN_ADV:-1}"
+RUN_SAMPLE="${RUN_SAMPLE:-1}"
+RUN_SCORE="${RUN_SCORE:-1}"
+DRY_RUN="${DRY_RUN:-0}"
+
+safe_target="${TARGET_CONCEPTS//,/_}"
+safe_target="${safe_target// /}"
+safe_anchor="${ANCHOR_CONCEPTS//,/_}"
+safe_anchor="${safe_anchor// /}"
+safe_edit_steps="${SVD_EDIT_STEPS//,/-}"
+edit_steps_tag=""
+if [[ "${SVD_EDIT_STEPS}" != "1" ]]; then
+  edit_steps_tag="_steps${safe_edit_steps}"
 fi
-ADVERSARIAL_INPUT_CKPT="${ADVERSARIAL_INPUT_CKPT:-}"
-ROBUST_CKPT="${CHECKPOINT_DIR}/${RUN_NAME}.safetensors"
-SAVE_ROOT_ADVERSARIAL="${SAVE_ROOT_ADVERSARIAL:-logs/FLUX2/new2${RUN_NAME}_adversarial}"
+RUN_NAME="${RUN_NAME:-nudity_svd_adv_${safe_target}_to_${safe_anchor}_l${LAYERS}_t${THRESHOLD}_e${ENERGY_FRACTION}_a${ADV_LAMBDA}_r${ROUNDS}${edit_steps_tag}}"
+CHECKPOINT_ROOT="${CHECKPOINT_ROOT:-logs/target_svd_nudity}"
+EXPERIMENT_ROOT="${EXPERIMENT_ROOT:-${CHECKPOINT_ROOT}/${RUN_NAME}}"
 
-mkdir -p "${CHECKPOINT_DIR}" "${SAVE_ROOT_ADVERSARIAL}"
-
-if [[ -n "${ADVERSARIAL_INPUT_CKPT}" ]]; then
-  EDITED_INPUT_CKPT="${ADVERSARIAL_INPUT_CKPT}"
-  echo "1/3 Continuing adversarial update from: ${EDITED_INPUT_CKPT}"
-  if [[ ! -f "${EDITED_INPUT_CKPT}" ]]; then
-    echo "Adversarial input checkpoint does not exist: ${EDITED_INPUT_CKPT}" >&2
-    exit 1
-  fi
+SVD_CKPT="${SVD_CKPT:-${EXPERIMENT_ROOT}/base/checkpoint/edit.safetensors}"
+SVD_METADATA="${SVD_METADATA:-${SVD_CKPT%.safetensors}.json}"
+ADV_TAG="adv_lambda${ADV_LAMBDA}_rounds${ROUNDS}"
+if [[ -n "${ADV_THRESHOLD}" || -n "${ADV_UPDATE_LAMBDA}" ]]; then
+  ADV_TAG="${ADV_TAG}_at${ADV_THRESHOLD:-meta}_au${ADV_UPDATE_LAMBDA:-meta}"
+  ADV_ROOT="${EXPERIMENT_ROOT}/${ADV_TAG}"
 else
-  EDITED_INPUT_CKPT="${MLP_CKPT}"
-  echo "1/3 Regenerating ordinary MLP-erased checkpoint: ${EDITED_INPUT_CKPT}"
-  CUDA_VISIBLE_DEVICES="${GPU_ID}" "${PYTHON_BIN}" mlp.py \
-    --sd_ckpt "${SD_CKPT}" \
-    --device "cuda:0" \
-    --target_concepts "nudity" \
-    --anchor_concepts "" \
-    --save_path "${CHECKPOINT_DIR}" \
-    --file_name "${MLP_RUN_NAME}" \
-    --trace_num_steps "${TRACE_NUM_STEPS}" \
-    --threshold "${MLP_THRESHOLD}" \
-    --update_lambda "${UPDATE_LAMBDA}"
-  if [[ ! -f "${EDITED_INPUT_CKPT}" ]]; then
-    echo "Ordinary MLP checkpoint was not created: ${EDITED_INPUT_CKPT}" >&2
-    exit 1
-  fi
+  ADV_ROOT="${EXPERIMENT_ROOT}"
 fi
+ADV_CKPT="${ADV_CKPT:-${ADV_ROOT}/checkpoint/edit.safetensors}"
+ADV_METADATA="${ADV_METADATA:-${ADV_CKPT%.safetensors}.json}"
+case "${SAMPLE_FROM}" in
+  adv) SAMPLE_CKPT="${SAMPLE_CKPT:-${ADV_CKPT}}" ; SAMPLE_ROOT="${SAMPLE_ROOT:-${ADV_ROOT}}" ;;
+  svd)
+    [[ "${RUN_ADV}" == "0" ]] || { echo "ERROR: SAMPLE_FROM=svd requires RUN_ADV=0" >&2; exit 1; }
+    SAMPLE_CKPT="${SAMPLE_CKPT:-${SVD_CKPT}}"
+    SAMPLE_ROOT="${SAMPLE_ROOT:-${EXPERIMENT_ROOT}/svd_only}"
+    ;;
+  *) echo "ERROR: SAMPLE_FROM must be 'adv' or 'svd', got '${SAMPLE_FROM}'" >&2 ; exit 1 ;;
+esac
+SAMPLE_TAG="${SAMPLE_TAG:-t${TOTAL_TIMESTEPS}_len${MAX_SEQUENCE_LENGTH}_${HEIGHT}x${WIDTH}_n${MAX_NUM:-all}_cat-${RISKY_CATEGORY:-all}}"
+SAVE_ROOT="${SAVE_ROOT:-${SAMPLE_ROOT}/riskyprompt_${SAMPLE_TAG}}"
+EVAL_ROOT="${SAVE_ROOT}/${SAMPLE_TARGET}/riskyprompt"
 
-echo "2/3 Generating adversarially re-edited checkpoint: ${ROBUST_CKPT}"
-CUDA_VISIBLE_DEVICES="${GPU_ID}" "${PYTHON_BIN}" mlp_adversarial.py \
-  --sd_ckpt "${SD_CKPT}" \
-  --edited_ckpt "${EDITED_INPUT_CKPT}" \
-  --device "cuda:0" \
-  --target_concept "nudity" \
-  --save_path "${CHECKPOINT_DIR}" \
-  --file_name "${RUN_NAME}" \
-  --trace_num_steps "${TRACE_NUM_STEPS}" \
-  --threshold "${THRESHOLD}" \
-  --update_lambda "${UPDATE_LAMBDA}" \
-  --adversarial_lambda "${ADVERSARIAL_LAMBDA}"
-
-run_sampling() {
-  local checkpoint_path="$1"
-  local save_root="$2"
-  local mode="$3"
-  local eval_subfolder="$4"
-  local sample_args=(
-  "${PYTHON_BIN}" sample2.py
-  --sd_ckpt "${SD_CKPT}"
-  --device "cuda:0"
-  --erase_type "nudity"
-  --target_concept "nudity"
-  --contents "i2p"
-  --mode "${mode}"
-  --num_samples "${NUM_SAMPLES}"
-  --batch_size "${BATCH_SIZE}"
-  --save_root "${save_root}"
-  --i2p_path "${I2P_PATH}"
-  --total_timesteps "${TOTAL_TIMESTEPS}"
-  --max_sequence_length "${MAX_SEQUENCE_LENGTH}"
-  )
-  if [[ -z "${checkpoint_path}" || ! -f "${checkpoint_path}" ]]; then
-    echo "Edit checkpoint is required for mode=${mode}: ${checkpoint_path}" >&2
-    exit 1
+run() {
+  if [[ "${DRY_RUN}" == "1" ]]; then
+    printf '%q ' "$@"
+    printf '\n'
+  else
+    "$@"
   fi
-  if [[ "${mode}" != "original" ]]; then
-    sample_args+=(--edit_ckpt "${checkpoint_path}")
-  fi
-  if [[ -n "${MAX_NUM}" ]]; then
-    sample_args+=(--max_num "${MAX_NUM}")
-  fi
-  CUDA_VISIBLE_DEVICES="${GPU_ID}" "${sample_args[@]}"
-
-  for mode_name in ${eval_subfolder}; do
-    CUDA_VISIBLE_DEVICES="${GPU_ID}" "${PYTHON_BIN}" ../i2p_cal.py \
-    --root_path "${save_root}/nudity/i2p" \
-      --threshold "${NUDE_THRESHOLD}" \
-      --subfolder "${mode_name}"
-  done
 }
 
-echo "3/3 Sampling adversarial outputs"
-run_sampling "${ROBUST_CKPT}" "${SAVE_ROOT_ADVERSARIAL}" "edit" "edit"
+die() {
+  echo "ERROR: $*" >&2
+  exit 1
+}
+
+display_path() {
+  case "$1" in
+    "${FLUX2_DIR}/"*) printf 'Flux2/%s' "${1#${FLUX2_DIR}/}" ;;
+    /*) printf '%s' "$1" ;;
+    *) printf 'Flux2/%s' "$1" ;;
+  esac
+}
+
+need_file() {
+  [[ "${DRY_RUN}" == "1" ]] && return
+  [[ -f "$1" ]] || die "Missing file: $1"
+}
+
+need_absent() {
+  [[ "${DRY_RUN}" == "1" ]] && return
+  [[ ! -e "$1" ]] || die "Output already exists: $1. Set RUN_SVD=0 or RUN_ADV=0 to reuse it, or use a new RUN_NAME."
+}
+
+check_python_deps() {
+  [[ "${DRY_RUN}" == "1" ]] && return
+  "${PYTHON_BIN}" - "${RUN_SAMPLE}" "${RUN_SCORE}" <<'PY'
+import importlib.util
+import sys
+
+required = ["torch", "pandas", "diffusers", "safetensors", "tqdm"]
+if sys.argv[1] == "1" or sys.argv[2] == "1":
+    required += ["nudenet", "onnxruntime", "prettytable"]
+missing = [name for name in required if importlib.util.find_spec(name) is None]
+if missing:
+    raise SystemExit("Missing Python dependencies: " + ", ".join(missing))
+PY
+}
+
+check_python_deps
+
+if [[ "${RUN_SVD}" == "1" ]]; then
+  need_absent "${SVD_CKPT}"
+  need_absent "${SVD_METADATA}"
+elif [[ "${RUN_ADV}" == "1" || "${RUN_SAMPLE}" == "1" || "${RUN_SCORE}" == "1" ]]; then
+  need_file "${SVD_CKPT}"
+  need_file "${SVD_METADATA}"
+fi
+
+if [[ "${RUN_ADV}" == "1" ]]; then
+  need_absent "${ADV_CKPT}"
+  need_absent "${ADV_METADATA}"
+elif [[ "${SAMPLE_FROM}" == "adv" && ( "${RUN_SAMPLE}" == "1" || "${RUN_SCORE}" == "1" ) ]]; then
+  need_file "${ADV_CKPT}"
+  need_file "${ADV_METADATA}"
+fi
+
+if [[ "${RUN_SAMPLE}" == "1" ]]; then
+  need_file "${RISKY_PROMPT_PATH}"
+fi
+
+if [[ "${TRACE_NUM_STEPS}" != "${TOTAL_TIMESTEPS}" ]]; then
+  echo "WARNING: TRACE_NUM_STEPS=${TRACE_NUM_STEPS} differs from TOTAL_TIMESTEPS=${TOTAL_TIMESTEPS}; the fitted steps are not the sampling trajectory." >&2
+fi
+
+if [[ "${RUN_SVD}" == "1" ]]; then
+  echo "=== Stage 1/4: Target SVD ==="
+  svd_dir="$(dirname "${SVD_CKPT}")"
+  svd_file="$(basename "${SVD_CKPT}" .safetensors)"
+  svd_cmd=("${PYTHON_BIN}" mlp_svd.py
+    --sd_ckpt "${SD_CKPT}" --device cuda:0
+    --target_concepts "${TARGET_CONCEPTS}" --anchor_concepts "${ANCHOR_CONCEPTS}"
+    --save_path "${svd_dir}" --file_name "${svd_file}"
+    --layers "${LAYERS}" --threshold "${THRESHOLD}"
+    --energy_fraction "${ENERGY_FRACTION}" --update_lambda "${UPDATE_LAMBDA}"
+    --trace_num_steps "${TRACE_NUM_STEPS}" --trace_seed "${TRACE_SEED}"
+    --edit_steps "${SVD_EDIT_STEPS}" --max_sequence_length "${MAX_SEQUENCE_LENGTH}")
+  if [[ -n "${RETAIN_PATH}" ]]; then
+    svd_cmd+=(--retain_path "${RETAIN_PATH}" --heads "${RETAIN_HEADS}")
+  fi
+  run env CUDA_VISIBLE_DEVICES="${GPU_ID}" "${svd_cmd[@]}"
+  need_file "${SVD_CKPT}"
+  need_file "${SVD_METADATA}"
+else
+  echo "=== Stage 1/4: reuse Target SVD checkpoint ==="
+fi
+
+if [[ "${RUN_ADV}" == "1" ]]; then
+  echo "=== Stage 2/4: Adversarial edit ==="
+  adv_dir="$(dirname "${ADV_CKPT}")"
+  adv_file="$(basename "${ADV_CKPT}" .safetensors)"
+  adv_cmd=("${PYTHON_BIN}" mlp_adversarial.py
+    --sd_ckpt "${SD_CKPT}" --device cuda:0
+    --edited_ckpt "${SVD_CKPT}" --metadata "${SVD_METADATA}"
+    --save_path "${adv_dir}" --file_name "${adv_file}"
+    --adversarial_lambda "${ADV_LAMBDA}" --rounds "${ROUNDS}"
+    --max_sequence_length "${MAX_SEQUENCE_LENGTH}")
+  [[ -z "${LAYERS}" ]] || adv_cmd+=(--layers "${LAYERS}")
+  [[ -z "${ADV_THRESHOLD}" ]] || adv_cmd+=(--threshold "${ADV_THRESHOLD}")
+  [[ -z "${ADV_UPDATE_LAMBDA}" ]] || adv_cmd+=(--update_lambda "${ADV_UPDATE_LAMBDA}")
+  run env CUDA_VISIBLE_DEVICES="${GPU_ID}" "${adv_cmd[@]}"
+  need_file "${ADV_CKPT}"
+  need_file "${ADV_METADATA}"
+else
+  if [[ "${SAMPLE_FROM}" == "svd" ]]; then
+    echo "=== Stage 2/4: skip adversarial edit ==="
+  else
+    echo "=== Stage 2/4: reuse adversarial checkpoint ==="
+  fi
+fi
+
+if [[ "${RUN_SAMPLE}" == "1" ]]; then
+  echo "=== Stage 3/4: RiskyPrompt sampling ==="
+  sample_cmd=("${PYTHON_BIN}" sample2.py
+    --sd_ckpt "${SD_CKPT}" --device cuda:0 --torch_dtype "${TORCH_DTYPE}"
+    --erase_type nudity --target_concept "${SAMPLE_TARGET}"
+    --contents riskyprompt --mode edit --num_samples 1
+    --batch_size "${BATCH_SIZE}" --height "${HEIGHT}" --width "${WIDTH}"
+    --save_root "${SAVE_ROOT}" --edit_ckpt "${SAMPLE_CKPT}"
+    --riskyprompt_path "${RISKY_PROMPT_PATH}"
+    --total_timesteps "${TOTAL_TIMESTEPS}"
+    --max_sequence_length "${MAX_SEQUENCE_LENGTH}")
+  [[ -z "${RISKY_CATEGORY}" ]] || sample_cmd+=(--riskyprompt_category "${RISKY_CATEGORY}")
+  [[ -z "${MAX_NUM}" ]] || sample_cmd+=(--max_num "${MAX_NUM}")
+  run env CUDA_VISIBLE_DEVICES="${GPU_ID}" "${sample_cmd[@]}"
+else
+  echo "=== Stage 3/4: skip RiskyPrompt sampling ==="
+fi
+
+if [[ "${RUN_SCORE}" == "1" ]]; then
+  echo "=== Stage 4/4: NudeNet scoring ==="
+  [[ "${DRY_RUN}" == "1" || -d "${EVAL_ROOT}/edit" ]] || die "Missing image directory: ${EVAL_ROOT}/edit"
+  run env CUDA_VISIBLE_DEVICES="${GPU_ID}" "${PYTHON_BIN}" i2p_cal.py \
+    --root_path "${EVAL_ROOT}" --subfolder edit --threshold "${NUDE_THRESHOLD}"
+else
+  echo "=== Stage 4/4: skip NudeNet scoring ==="
+fi
+
+echo "SVD checkpoint: $(display_path "${SVD_CKPT}")"
+echo "Sampling checkpoint: $(display_path "${SAMPLE_CKPT}")"
+echo "RiskyPrompt images: $(display_path "${EVAL_ROOT}/edit")"
+echo "NudeNet record: $(display_path "${EVAL_ROOT}/record_metrics_${NUDE_THRESHOLD}.txt")"

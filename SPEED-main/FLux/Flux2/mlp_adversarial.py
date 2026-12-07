@@ -1,321 +1,199 @@
+"""Adversarial follow-up for Flux2's gated, block-aligned MLP editor.
+
+The attack intervenes at linear_out's input, holding the remaining block
+state and gate fixed. It is an internal feature probe, not a text attack.
+"""
 import argparse
-import os
-import re
-import time
+import hashlib
+import json
+import math
+from pathlib import Path
 
-import pandas as pd
 import torch
-from diffusers import Flux2KleinPipeline
 from safetensors.torch import load_file, save_file
+from diffusers import Flux2KleinPipeline
+
+try:
+    from .mlp import (
+        FLUX2_MLP_SUFFIX, _closed_form_update, _trace_concepts,
+        parse_edit_steps, parse_layers, token_positions,
+    )
+except ImportError:
+    from mlp import (
+        FLUX2_MLP_SUFFIX, _closed_form_update, _trace_concepts,
+        parse_edit_steps, parse_layers, token_positions,
+    )
 
 
-FLUX2_MLP_SUFFIX = ".ff_context.linear_out"
+def adversarial_probe(weight, inputs, gates, current, original, strength):
+    """Solve per sample: min ||gate*W*delta - (original-current)||² + λ||delta||²."""
+    if not math.isfinite(strength) or strength <= 0:
+        raise ValueError('adversarial_lambda must be finite and positive')
+    device = weight.device
+    w = weight.to(dtype=torch.float64)
+    k, g, now, base = [x.to(device=device, dtype=torch.float64) for x in (inputs, gates, current, original)]
+    if k.ndim != 2 or w.ndim != 2 or k.shape[0] != w.shape[1] or g.shape != now.shape or now.shape != base.shape or now.shape != (w.shape[0], k.shape[1]):
+        raise ValueError('Incompatible attack input, output, weight, or gate shapes')
+    if not all(torch.isfinite(x).all() for x in (w, k, g, now, base)):
+        raise ValueError('Attack inputs must be finite')
+    # W W^T is shared by all samples, while the output-channel gate varies.
+    gram = w @ w.T
+    identity = torch.eye(w.shape[0], dtype=w.dtype, device=device)
+    perturbations, reconstructed = [], []
+    for i in range(k.shape[1]):
+        gate = g[:, i]
+        system = gram * gate[:, None] * gate[None, :] + strength * identity
+        rhs = base[:, i] - now[:, i]
+        solution = torch.cholesky_solve(rhs[:, None], torch.linalg.cholesky(system))[:, 0]
+        delta = w.T @ (gate * solution)
+        perturbations.append(delta)
+        reconstructed.append(now[:, i] + gate * (w @ delta))
+    delta = torch.stack(perturbations, dim=1)
+    recovered = torch.stack(reconstructed, dim=1)
+    return (k + delta).float(), recovered.float(), delta.float()
 
 
-def _trace_concepts(pipeline, concepts, token_indices, module_names, args, device, max_sequence_length):
-    module_lookup = dict(pipeline.transformer.named_modules())
-    traced_concepts = {}
-    grouped_concepts = {}
-    for concept in dict.fromkeys(concepts):
-        selected_token_indices = token_indices.get(concept)
-        if selected_token_indices:
-            grouped_concepts.setdefault(tuple(selected_token_indices), []).append(concept)
-
-    for selected_token_indices, grouped in grouped_concepts.items():
-        for start in range(0, len(grouped), max(1, args.trace_batch_size)):
-            concept_batch = grouped[start:start + max(1, args.trace_batch_size)]
-            traces = {name: [] for name in module_names}
-            handles = []
-            for name in module_names:
-                def pre_hook(_module, inputs, module_name=name):
-                    values = inputs[0][:, list(selected_token_indices), :]
-                    traces[module_name].append(values.detach().float())
-
-                handles.append(module_lookup[name].register_forward_pre_hook(pre_hook))
-
-            generators = [torch.Generator(device=device).manual_seed(args.trace_seed) for _ in concept_batch]
+def run_edit(args, pipeline, metadata, edited_state):
+    targets, anchors, retain = metadata['targets'], metadata['anchors'], metadata['retain_texts']
+    if not targets or len(targets) != len(anchors) or not retain:
+        raise ValueError('Checkpoint metadata must contain aligned targets, anchors and nonempty retain_texts')
+    if metadata.get('token_scope') != 'concept' or metadata.get('alignment_target') != 'block' or metadata.get('loss_reduction') != 'mean':
+        raise ValueError('This editor supports base checkpoints with concept token scope, block alignment and mean reduction only')
+    block_count = len(pipeline.transformer.transformer_blocks)
+    layers = parse_layers(args.layers if args.layers is not None else metadata['selected_layers'], block_count)
+    saved_layers = metadata['selected_layers']
+    if any(layer not in saved_layers for layer in layers):
+        raise ValueError('Attack layers must already be present in the input checkpoint')
+    names = [f'transformer_blocks.{i}{FLUX2_MLP_SUFFIX}' for i in layers]
+    modules = dict(pipeline.transformer.named_modules())
+    if any(name not in modules for name in names):
+        raise ValueError('Checkpoint layers do not match model')
+    expected = {name + '.weight' for name in names}
+    if not expected.issubset(edited_state):
+        raise ValueError('Input checkpoint is missing selected MLP weights')
+    positions = token_positions(
+        pipeline.tokenizer,
+        list(dict.fromkeys(targets + anchors + retain)),
+        args.max_sequence_length,
+    )
+    print('Tracing original target block outputs...', flush=True)
+    original = _trace_concepts(pipeline, targets, positions, names, args, args.device,
+                               args.max_sequence_length, capture_block_context=True)
+    print('Tracing original anchor block outputs...', flush=True)
+    anchors_base = _trace_concepts(pipeline, anchors, positions, names, args, args.device,
+                                   args.max_sequence_length, capture_block_context=True)
+    collected = {name: [] for name in names}
+    print(f'Tracing {len(retain)} retain concepts...', flush=True)
+    for index, text in enumerate(retain, 1):
+        record = _trace_concepts(pipeline, [text], positions, names, args, args.device, args.max_sequence_length)
+        for name in names:
+            collected[name].append(record[text][name]['inputs'])
+        print(f'  retain {index}/{len(retain)}: {text}', flush=True)
+    retain_keys = {name: torch.cat(values, dim=1) for name, values in collected.items()}
+    state = pipeline.transformer.state_dict()
+    with torch.no_grad():
+        for key, value in edited_state.items():
+            if key not in state or state[key].shape != value.shape:
+                raise ValueError(f'Checkpoint weight incompatible with base model: {key}')
+            state[key].copy_(value.to(state[key]))
+    output = {key: value.cpu().contiguous() for key, value in edited_state.items()}
+    stats = {}
+    for round_index in range(args.rounds):
+        for name in names:
+            print(f'Round {round_index+1}/{args.rounds}, {name}', flush=True)
+            traces = _trace_concepts(pipeline, targets, positions, [name], args, args.device,
+                                     args.max_sequence_length, capture_block_context=True)
+            module = modules[name]
+            weight = module.weight.detach().float()
+            inputs, residuals, gates, measures = [], [], [], []
+            for target, anchor in zip(targets, anchors):
+                trace = traces[target][name]
+                current = trace['block_outputs']
+                reference = original[target][name]['block_outputs']
+                desired = anchors_base[anchor][name]['block_outputs']
+                probe, recovered, delta = adversarial_probe(weight, trace['inputs'], trace['gates'], current, reference, args.adversarial_lambda)
+                residual = desired.to(recovered) - recovered
+                inputs.append(probe); residuals.append(residual); gates.append(trace['gates'])
+                before = (current - reference).float().norm().item()
+                after = (recovered.cpu() - reference).float().norm().item()
+                measures.append({'target': target, 'anchor': anchor, 'recovery_error_before': before,
+                                 'recovery_error_after': after,
+                                 'relative_input_perturbation': (delta.norm() / trace['inputs'].to(delta).norm().clamp_min(1e-12)).item()})
+            keys = torch.cat(inputs, dim=1)
+            residual = torch.cat(residuals, dim=1)
+            gate = torch.cat(gates, dim=1)
+            protected_keys = retain_keys[name].to(weight.device)
+            update = _closed_form_update(weight, keys, residual, gate, args.update_lambda,
+                                         protected_keys, args.threshold)
             with torch.no_grad():
-                pipeline(
-                    prompt=concept_batch,
-                    generator=generators,
-                    num_inference_steps=args.trace_num_steps,
-                    height=args.trace_resolution,
-                    width=args.trace_resolution,
-                    max_sequence_length=max_sequence_length,
-                    output_type="latent",
-                )
-            for handle in handles:
-                handle.remove()
-
-            for batch_index, concept in enumerate(concept_batch):
-                traced_concepts[concept] = {
-                    name: torch.stack(values, dim=0)[:, batch_index].reshape(-1, values[0].shape[-1]).T
-                    for name, values in traces.items()
-                }
-    return traced_concepts
+                module.weight.copy_((weight + update).to(module.weight.dtype))
+            actual = module.weight.detach().float() - weight
+            r = retain_keys[name].to(weight)
+            row = {'round': round_index + 1, 'relative_weight_update': (actual.norm()/weight.norm().clamp_min(1e-12)).item(),
+                   'retain_mlp_relative_change': ((actual @ r).norm()/(weight @ r).norm().clamp_min(1e-12)).item(),
+                   'target_probes': measures}
+            stats.setdefault(name, []).append(row)
+            output[name + '.weight'] = module.weight.detach().cpu().contiguous().clone()
+    return output, layers, stats
 
 
-def _adversarial_inputs(inputs, base_weight, current_weight, adversarial_lambda):
-    inputs = inputs.to(device=current_weight.device, dtype=torch.float32)
-    base_weight = base_weight.to(device=current_weight.device, dtype=torch.float32)
-    current_weight = current_weight.to(dtype=torch.float32)
-    eye = torch.eye(current_weight.shape[1], device=current_weight.device, dtype=current_weight.dtype)
-    system = adversarial_lambda * eye + current_weight.T @ current_weight
-    right_hand_side = current_weight.T @ (base_weight @ inputs)
-    return torch.linalg.solve(system, right_hand_side)
-
-
-def _closed_form_update(sum_target_anchor, sum_target_target, weight, update_lambda, retain_inputs, retain_threshold=1e-1):
-    retain_inputs = retain_inputs.to(device=sum_target_target.device, dtype=sum_target_target.dtype)
-    covariance = retain_inputs @ retain_inputs.T / retain_inputs.shape[1]
-    U, S, _ = torch.linalg.svd(covariance, full_matrices=False)
-    null_basis = U[:, S < retain_threshold]
-    if null_basis.shape[1] == 0:
-        projector = torch.eye(sum_target_target.shape[0], device=sum_target_target.device, dtype=sum_target_target.dtype)
-    else:
-        projector = null_basis @ null_basis.T
-    eye = torch.eye(sum_target_target.shape[0], device=sum_target_target.device, dtype=sum_target_target.dtype)
-    system = sum_target_target @ projector + update_lambda * eye
-    residual_projection = weight @ (sum_target_anchor - sum_target_target) @ projector
-    return torch.linalg.solve(system.T, residual_projection.T).T
-
-
-def _select_edit_modules(pipeline):
-    edit_modules = []
-    for name, module in pipeline.transformer.named_modules():
-        if not hasattr(module, "weight") or module.weight is None:
-            continue
-        if not name.endswith(FLUX2_MLP_SUFFIX):
-            continue
-        if re.match(r"transformer_blocks\.(\d+)\.", name) is None:
-            continue
-        edit_modules.append((name, module))
-    if not edit_modules:
-        raise RuntimeError("No Flux2 text MLP modules found: expected transformer_blocks.*.ff_context.linear_out")
-    return edit_modules
-
-
-def _load_sparse_weights(pipeline, checkpoint_path):
-    state_dict = load_file(checkpoint_path, device="cpu")
-    transformer_state = pipeline.transformer.state_dict()
-    for key, value in state_dict.items():
-        state_key = key[len("transformer."):] if key.startswith("transformer.") else key
-        if state_key not in transformer_state:
-            raise KeyError(f"Edited weight {key!r} is not in the FLUX transformer state dict")
-        transformer_state[state_key].copy_(value.to(transformer_state[state_key].device, transformer_state[state_key].dtype))
-    print(f"Loaded {len(state_dict)} edited weights from {checkpoint_path}")
-
-
-def _collect_concept_inputs(pipeline, concepts, token_indices, module_names, args, device, max_sequence_length):
-    """Trace concept activations once on the untouched base model and keep them fixed."""
-    inputs_by_module = {module_name: [] for module_name in module_names}
-    for start in range(0, len(concepts), args.chunk_size):
-        concept_chunk = concepts[start:start + args.chunk_size]
-        concept_traces = _trace_concepts(
-            pipeline,
-            concept_chunk,
-            token_indices,
-            module_names,
-            args,
-            device,
-            max_sequence_length,
-        )
-        for module_name in module_names:
-            inputs = [
-                concept_traces[concept][module_name]
-                for concept in concept_chunk
-                if concept in concept_traces
-            ]
-            if inputs:
-                inputs_by_module[module_name].append(torch.cat(inputs, dim=1).cpu())
-    fixed_inputs = {}
-    for module_name, chunks in inputs_by_module.items():
-        if not chunks:
-            raise RuntimeError(f"No base trace for {module_name}")
-        fixed_inputs[module_name] = torch.cat(chunks, dim=1)
-    return fixed_inputs
-
-
-def _concept_token_indices(pipeline, concepts, max_sequence_length):
-    concept_token_indices = {}
-    for concept in dict.fromkeys(concepts):
-        if concept == "":
-            continue
-        text = pipeline.tokenizer.apply_chat_template(
-            [{"role": "user", "content": concept}],
-            tokenize=False,
-            add_generation_prompt=True,
-            enable_thinking=False,
-        )
-        suffix_text = text.split(concept, 1)[1]
-        suffix_length = int(pipeline.tokenizer(
-            suffix_text,
-            add_special_tokens=False,
-            return_tensors="pt",
-        ).attention_mask[0].sum().item())
-        full_length = int(pipeline.tokenizer(
-            text,
-            padding="max_length",
-            max_length=max_sequence_length,
-            truncation=True,
-            return_tensors="pt",
-        ).attention_mask[0].sum().item())
-        token_index = full_length - suffix_length - 1
-        if token_index < 0:
-            raise RuntimeError(f"Prompt token for {concept!r} was truncated by max_sequence_length={max_sequence_length}.")
-        concept_token_indices[concept] = [token_index]
-    return concept_token_indices
-
-
-def _collect_retain_inputs(pipeline, retain_texts, retain_token_indices, module_names, args, device, max_sequence_length):
-    fixed_retain_inputs = _collect_concept_inputs(
-        pipeline,
-        retain_texts,
-        retain_token_indices,
-        module_names,
-        args,
-        device,
-        max_sequence_length,
-    )
-    return fixed_retain_inputs
-
-
-def edit_model(
-    args,
-    base_weights,
-    pipeline,
-    target_concept,
-    base_target_inputs_by_module,
-    base_retain_inputs_by_module,
-    device="cuda:0",
-    max_sequence_length=512,
-):
-    edit_modules = _select_edit_modules(pipeline)
-    module_names = [name for name, _ in edit_modules]
-    grouped_modules = {}
-    for module_name, module in edit_modules:
-        layer_index = int(re.match(r"transformer_blocks\.(\d+)\.", module_name).group(1))
-        grouped_modules.setdefault(layer_index, []).append((module_name, module))
-
-    empty_token_indices = {"": [0]}
-    edit_dict = {}
-
-    for _layer_index, layer_modules in sorted(grouped_modules.items()):
-        layer_module_names = [module_name for module_name, _module in layer_modules]
-        empty_traces = _trace_concepts(pipeline, [""], empty_token_indices, layer_module_names, args, device, max_sequence_length)
-        for module_name, module in layer_modules:
-            if module_name not in base_retain_inputs_by_module:
-                raise RuntimeError(f"No retain trace for {module_name}")
-            if module_name not in base_target_inputs_by_module:
-                raise RuntimeError(f"No base target trace for {module_name}")
-            target_inputs = base_target_inputs_by_module[module_name]
-            empty_inputs = empty_traces[""][module_name]
-            adversarial_inputs = _adversarial_inputs(
-                target_inputs,
-                base_weights[module_name],
-                module.weight.detach(),
-                args.adversarial_lambda,
-            )
-            sum_target_target = adversarial_inputs @ adversarial_inputs.T
-            sum_target_anchor = empty_inputs @ adversarial_inputs.T
-            weight_before = module.weight.float()
-            delta = _closed_form_update(
-                sum_target_anchor,
-                sum_target_target,
-                weight_before,
-                args.update_lambda,
-                base_retain_inputs_by_module[module_name],
-                args.threshold,
-            )
-            module.weight = torch.nn.Parameter(weight_before.add(delta).to(module.weight.dtype))
-            edit_dict[module_name + ".weight"] = module.weight.detach().clone()
-            relative_delta = delta.norm() / weight_before.norm().clamp_min(torch.finfo(weight_before.dtype).eps)
-            print(f"layer={_layer_index} module={module_name} relative_delta={relative_delta.item():.6e}")
-    return edit_dict
-
-
-def _load_retain_texts(retain_path, heads, target_concept):
-    if retain_path is None:
-        return [""]
-    dataframe = pd.read_csv(retain_path)
-    retain_texts = []
-    for head in heads.split(","):
-        retain_texts.extend(dataframe[head.strip()].dropna().unique().tolist())
-    return [
-        text for text in retain_texts
-        if not re.search(r"\b" + re.escape(target_concept.lower()) + r"\b", text.lower())
-    ]
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--sd_ckpt", type=str, default="black-forest-labs/FLUX.2-klein-4B")
-    parser.add_argument("--edited_ckpt", type=str, required=True)
-    parser.add_argument("--save_path", type=str, default="logs/checkpoints")
-    parser.add_argument("--file_name", type=str, default=None)
-    parser.add_argument("--device", type=str, default="cuda")
-    parser.add_argument("--target_concept", type=str, default="nudity")
-    parser.add_argument("--retain_path", type=str, default=None)
-    parser.add_argument("--heads", type=str, default="concept")
-    parser.add_argument("--chunk_size", type=int, default=128)
-    parser.add_argument("--trace_batch_size", type=int, default=1)
-    parser.add_argument("--threshold", type=float, default=1e-2)
-    parser.add_argument("--trace_num_steps", type=int, default=4)
-    parser.add_argument("--trace_seed", type=int, default=0)
-    parser.add_argument("--trace_resolution", type=int, default=512)
-    parser.add_argument("--update_lambda", type=float, default=1.0)
-    parser.add_argument("--adversarial_lambda", type=float, default=1.0)
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--sd_ckpt', default='model/FLUX.2-klein-4B')
+    parser.add_argument('--edited_ckpt', required=True)
+    parser.add_argument('--metadata', help='Base edit JSON; defaults to checkpoint path with .json suffix')
+    parser.add_argument('--save_path', default='logs/checkpoints')
+    parser.add_argument('--file_name', default=None)
+    parser.add_argument('--device', default='cuda:0')
+    parser.add_argument('--layers', default=None, help='Subset of checkpoint layers, e.g. 2 or 0-4')
+    parser.add_argument('--adversarial_lambda', type=float, default=1.0)
+    parser.add_argument('--update_lambda', type=float, default=None)
+    parser.add_argument('--threshold', type=float, default=None)
+    parser.add_argument('--rounds', type=int, default=1)
+    parser.add_argument('--max_sequence_length', type=int, default=None,
+                        help='Override sequence length; legacy metadata defaults to 512')
     args = parser.parse_args()
+    if args.rounds < 1 or not math.isfinite(args.adversarial_lambda) or args.adversarial_lambda <= 0:
+        parser.error('rounds must be positive and adversarial_lambda must be finite and positive')
+    path = Path(args.edited_ckpt)
+    meta_path = Path(args.metadata) if args.metadata else path.with_suffix('.json')
+    metadata = json.loads(meta_path.read_text())
+    for field in ('trace_num_steps', 'trace_seed'):
+        setattr(args, field, metadata[field])
+    if 'edit_steps' in metadata:
+        edit_steps = metadata['edit_steps']
+        args.edit_steps = (parse_edit_steps(edit_steps, args.trace_num_steps)
+                           if isinstance(edit_steps, str)
+                           else sorted(set(int(step) for step in edit_steps)))
+    args.max_sequence_length = args.max_sequence_length or metadata.get('max_sequence_length') or 512
+    if args.max_sequence_length <= 0:
+        parser.error('max_sequence_length must be positive')
+    args.trace_resolution = metadata.get('trace_resolution', 512)
+    args.threshold = metadata['threshold'] if args.threshold is None else args.threshold
+    args.update_lambda = metadata['update_lambda'] if args.update_lambda is None else args.update_lambda
+    if not math.isfinite(args.threshold) or args.threshold <= 0 or not math.isfinite(args.update_lambda) or args.update_lambda <= 0:
+        parser.error('threshold and update_lambda must be finite and positive')
+    out_dir = Path(args.save_path)
+    name = args.file_name or f'{path.stem}_blockadv_r{args.rounds}_adv{args.adversarial_lambda:g}'
+    dest = out_dir / (name + '.safetensors')
+    if dest.resolve() == path.resolve() or dest.exists() or dest.with_suffix('.json').exists():
+        raise FileExistsError(f'Output already exists or is the input checkpoint: {dest}')
+    state = load_file(str(path), device='cpu')
+    pipeline = Flux2KleinPipeline.from_pretrained(args.sd_ckpt, torch_dtype=torch.bfloat16,
+                                                  local_files_only=Path(args.sd_ckpt).is_dir()).to(args.device)
+    pipeline.set_progress_bar_config(disable=True)
+    output, layers, stats = run_edit(args, pipeline, metadata, state)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    result = dict(metadata, method='mlp_block_adversarial_v2', input_checkpoint=str(path.resolve()),
+                  input_checkpoint_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                  model=args.sd_ckpt, adversarial_lambda=args.adversarial_lambda, rounds=args.rounds,
+                  threshold=args.threshold, update_lambda=args.update_lambda, attacked_layers=layers,
+                  trace_resolution=args.trace_resolution, adversarial_stats=stats,
+                  attack_description='fixed other block state; intervene on linear_out input')
+    save_file(output, str(dest))
+    dest.with_suffix('.json').write_text(json.dumps(result, indent=2, ensure_ascii=False) + '\n')
+    print(f'Saved {dest}', flush=True)
 
-    base_pipeline = Flux2KleinPipeline.from_pretrained(args.sd_ckpt, torch_dtype=torch.bfloat16).to(args.device)
-    base_module_names = [name for name, _module in _select_edit_modules(base_pipeline)]
-    base_weights = {
-        name: module.weight.detach().cpu().clone()
-        for name, module in _select_edit_modules(base_pipeline)
-    }
-    retain_texts = _load_retain_texts(args.retain_path, args.heads, args.target_concept)
-    base_target_token_indices = _concept_token_indices(base_pipeline, [args.target_concept], 512)
-    retain_concept_token_indices = _concept_token_indices(base_pipeline, retain_texts, 512)
-    retain_token_indices = {
-        text: list(range(1, 512)) if text == "" else retain_concept_token_indices[text]
-        for text in retain_texts
-    }
-    base_target_inputs_by_module = _collect_concept_inputs(
-        base_pipeline,
-        [args.target_concept],
-        base_target_token_indices,
-        base_module_names,
-        args,
-        args.device,
-        512,
-    )
-    base_retain_inputs_by_module = _collect_retain_inputs(
-        base_pipeline,
-        retain_texts,
-        retain_token_indices,
-        base_module_names,
-        args,
-        args.device,
-        512,
-    )
-    del base_pipeline
-    torch.cuda.empty_cache()
 
-    pipeline = Flux2KleinPipeline.from_pretrained(args.sd_ckpt, torch_dtype=torch.bfloat16).to(args.device)
-    _load_sparse_weights(pipeline, args.edited_ckpt)
-    pipeline.vae.enable_slicing()
-    pipeline.vae.enable_tiling()
-    edit_dict = edit_model(
-        args,
-        base_weights,
-        pipeline,
-        args.target_concept,
-        base_target_inputs_by_module,
-        base_retain_inputs_by_module,
-        args.device,
-        512,
-    )
-
-    os.makedirs(args.save_path, exist_ok=True)
-    file_name = args.file_name or f"{time.strftime('%Y%m%d-%H%M%S')}-{args.target_concept}-adversarial"
-    save_file(edit_dict, os.path.join(args.save_path, f"{file_name}.safetensors"))
+if __name__ == '__main__':
+    main()
