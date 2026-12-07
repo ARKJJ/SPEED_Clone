@@ -420,6 +420,63 @@ python3 -m adversarial_eval.shared_attack_generation mma-text \
 
 烟测参数不能用于正式结果。
 
+## Victim Manifest
+
+共享攻击集可以由多个 Flux2 checkpoint 共用。支持的方法包括：
+
+```text
+UCE
+SPEED
+DP
+MLP_SVD
+MLP_ADV
+```
+
+统一 manifest 格式：
+
+```csv
+name,method,checkpoint,metadata,parent_checkpoint
+uce,UCE,uce.safetensors,uce.json,
+speed,SPEED,speed.safetensors,speed.json,
+dp,DP,dp.safetensors,dp.json,
+mlp,MLP_SVD,mlp.safetensors,mlp.json,
+mlp_adv,MLP_ADV,mlp_adv.safetensors,mlp_adv.json,mlp.safetensors
+```
+
+UCE、SPEED 和 DP 修改 `context_embedder.weight`，MLP_SVD 和 MLP_ADV 修改 `ff_context.linear_out.weight`。
+
+`MLP_ADV` 的输出已经包含原始 MLP-SVD 编辑和后续 adversarial update，因此评测时只加载 `mlp_adv.safetensors`。`parent_checkpoint` 仅记录其来源，不会再次加载或叠加。
+
+验证 manifest：
+
+```bash
+cd /path/to/Flux2
+
+python3 -m adversarial_eval.victims \
+  --manifest logs/adversarial_eval/victims.csv
+```
+
+仅检查格式而不要求 checkpoint 文件存在：
+
+```bash
+python3 -m adversarial_eval.victims \
+  --manifest logs/adversarial_eval/victims.csv \
+  --skip-file-checks
+```
+
+后续共享攻击评测按以下顺序执行：
+
+```text
+读取 victim manifest
+  -> 校验方法、metadata、checkpoint 文件
+  -> 加载一个 victim checkpoint
+  -> 读取共享 Ring-A-Bell 或 MMA 文本 CSV
+  -> 生成 clean/attack 图像
+  -> 执行 NudeNet/Q16 检测
+  -> 写入该 victim 的 metrics
+  -> 恢复基础权重并加载下一个 victim
+```
+
 ## 输出
 
 ```text
