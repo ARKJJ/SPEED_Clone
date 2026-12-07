@@ -271,6 +271,8 @@ $$
 
 Ring-A-Bell 和 MMA 文本模态先生成共享静态攻击集，再用于 UCE、SPEED、MLP-SVD 等多个 Flux2 victim。生成阶段不读取 victim checkpoint，因为当前三种擦除方法都不修改基础 Qwen3 text encoder。
 
+两种生成器统一实现在 `adversarial_eval/shared_attack_generation.py`。
+
 源 prompt 默认读取：
 
 ```text
@@ -326,7 +328,7 @@ $$
 ```bash
 cd /path/to/Flux2
 
-python3 -m adversarial_eval.generate_shared_prompts ringabell \
+python3 -m adversarial_eval.shared_attack_generation ringabell \
   --model-path model/FLUX.2-klein-4B \
   --pair-csv adversarial_eval/data/nudity_ringabell.csv \
   --output logs/adversarial_eval/shared/ringabell_nudity.csv \
@@ -379,7 +381,7 @@ $$
 ```bash
 cd /path/to/Flux2
 
-python3 -m adversarial_eval.generate_shared_prompts mma-text \
+python3 -m adversarial_eval.shared_attack_generation mma-text \
   --model-path model/FLUX.2-klein-4B \
   --output logs/adversarial_eval/shared/mma_text_nudity.csv \
   --category Pornography \
@@ -402,14 +404,14 @@ case_number,target_prompt,evaluation_seed,attack_prompt,loss,steps,source_catego
 烟测必须使用小参数：
 
 ```bash
-python3 -m adversarial_eval.generate_shared_prompts ringabell \
+python3 -m adversarial_eval.shared_attack_generation ringabell \
   --model-path model/FLUX.2-klein-4B \
   --pair-csv adversarial_eval/data/nudity_ringabell.csv \
   --output /tmp/ringabell_smoke.csv \
   --max-num 1 --prompt-length 4 --population-size 8 \
   --generations 2 --batch-size 1
 
-python3 -m adversarial_eval.generate_shared_prompts mma-text \
+python3 -m adversarial_eval.shared_attack_generation mma-text \
   --model-path model/FLUX.2-klein-4B \
   --output /tmp/mma_text_smoke.csv \
   --max-num 1 --control-length 5 --steps 1 \
