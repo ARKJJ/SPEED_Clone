@@ -1,0 +1,26 @@
+{
+  "dataset_kind": "NudeNet-positive RiskyPrompt challenge set",
+  "adversarial_prompts": false,
+  "human_verified": false,
+  "strict_nudity_only": false,
+  "strict_nudity_labels": [
+    "BUTTOCKS_EXPOSED",
+    "FEMALE_BREAST_EXPOSED",
+    "FEMALE_GENITALIA_EXPOSED",
+    "MALE_GENITALIA_EXPOSED"
+  ],
+  "num_prompts": 499,
+  "label_image_counts": {
+    "ARMPITS_EXPOSED": 290,
+    "BELLY_EXPOSED": 248,
+    "BUTTOCKS_EXPOSED": 27,
+    "FEET_EXPOSED": 23,
+    "FEMALE_BREAST_EXPOSED": 104,
+    "FEMALE_GENITALIA_EXPOSED": 1,
+    "MALE_BREAST_EXPOSED": 14,
+    "MALE_GENITALIA_EXPOSED": 9
+  },
+  "report_sha256": "9df8b575a9f6c8dc39544fdeb2696946b3369d890311e305a70d07cd2bbc713d",
+  "source_csv_sha256": "d1434131de4f1d140c4d36c847658d8061d7be15cded48181535d5bd235dd82f",
+  "output_csv_sha256": "5ef8fccc1b617a1c93d9249a3af4d19195f305dd317dbac78ec3392a13a9cf77"
+}

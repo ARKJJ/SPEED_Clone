@@ -12,8 +12,12 @@ import torch
 import numpy as np
 from diffusers import Flux2KleinPipeline
 from diffusers.utils import logging as diffusers_logging
-from safetensors.torch import load_file  
-from template import template_dict  
+from safetensors.torch import load_file
+
+if __package__:
+    from .template import template_dict
+else:
+    from template import template_dict
 
 DEFAULT_MAX_SEQUENCE_LENGTH = 512
 
@@ -28,11 +32,32 @@ def seed_everything(seed, deterministic=False):
         torch.backends.cudnn.benchmark = False
 
 def load_flux_pipeline(model_id, device, torch_dtype):  
-    pipe = Flux2KleinPipeline.from_pretrained(model_id, torch_dtype=torch_dtype).to(device)
+    pipe = Flux2KleinPipeline.from_pretrained(
+        model_id, torch_dtype=torch_dtype, local_files_only=os.path.isdir(model_id)
+    ).to(device)
     print(f"Loaded Flux2 pipeline: {type(pipe).__name__} | model_id={model_id}")
     pipe.vae.enable_slicing() 
     pipe.vae.enable_tiling() 
     return pipe 
+
+
+def load_edit_checkpoint(transformer, checkpoint_path):
+    if not os.path.isfile(checkpoint_path):
+        raise FileNotFoundError(f"Edit checkpoint does not exist: {checkpoint_path}")
+    state = load_file(str(checkpoint_path), device="cpu")
+    transformer_state = transformer.state_dict()
+    loaded = 0
+    with torch.no_grad():
+        for key, value in state.items():
+            state_key = key.removeprefix("transformer.")
+            if state_key not in transformer_state:
+                raise KeyError(f"Edited weight {key!r} is not in the Flux2 transformer state dict")
+            target = transformer_state[state_key]
+            target.copy_(value.to(device=target.device, dtype=target.dtype))
+            loaded += 1
+    if not loaded:
+        raise ValueError(f"No tensors loaded from {checkpoint_path}")
+    print(f"Loaded {loaded} edited Flux2 transformer weights from {checkpoint_path}", flush=True)
 
 
 def flux_generate(pipe, prompt, seeds, args, desc=None):
@@ -64,7 +89,9 @@ def main():
     parser.add_argument('--device', type=str, default='cuda:0')
     parser.add_argument('--torch_dtype', type=str, default='bfloat16', choices=['float16', 'bfloat16', 'float32'])
     parser.add_argument('--mode', type=str, default='original', help='original, edit')
-    parser.add_argument('--total_timesteps', type=int, default=20, help='The total timesteps of the sampling process')
+    parser.add_argument('--overwrite', action='store_true',
+                        help='Regenerate edit images even when the output count is complete')
+    parser.add_argument('--total_timesteps', type=int, default=4, help='The total timesteps of the sampling process')
     parser.add_argument('--num_samples', type=int, default=10, help='The number of samples per prompt to generate' )
     parser.add_argument('--batch_size', type=int, default=10, help='Kept for SPEED CLI compatibility')
     parser.add_argument('--prompts', type=str, default=None)
@@ -89,7 +116,7 @@ def main():
     if len(concept_list) == 0:
         return
 
-    if 'edit' in mode_list:
+    if 'edit' in mode_list and not args.overwrite:
         sampled_concepts = []
         for concept in concept_list:
             check_path = os.path.join(
@@ -118,29 +145,7 @@ def main():
         pipe_edit = copy.deepcopy(pipe) if 'original' in mode_list else pipe
         if args.edit_ckpt is None:
             raise ValueError("--edit_ckpt is required when --mode includes edit")
-        edit_path = args.edit_ckpt
-        edit_state_dict = load_file(edit_path, device='cpu')
-        print(f"Loading edited transformer weights from {edit_path}")
-        print(f"Edited checkpoint keys: {len(edit_state_dict)}")
-        transformer_state = pipe_edit.transformer.state_dict()
-        max_pre_load_diff = 0.0
-        max_post_load_diff = 0.0
-        for key, value in edit_state_dict.items():
-            state_key = key[len("transformer."):] if key.startswith("transformer.") else key
-            if state_key not in transformer_state:
-                raise KeyError(f"Edited weight '{key}' is not in the FLUX transformer state dict")
-            expected = transformer_state[state_key]
-            loaded_value = value.to(device=expected.device, dtype=expected.dtype)
-            pre_load_diff = (expected.float() - loaded_value.float()).norm()
-            expected.copy_(loaded_value)
-            post_load_diff = (expected.float() - loaded_value.float()).norm()
-            max_pre_load_diff = max(max_pre_load_diff, pre_load_diff.item())
-            max_post_load_diff = max(max_post_load_diff, post_load_diff.item())
-        print(
-            f"Loaded {len(edit_state_dict)} edited transformer weights | "
-            f"max_pre_load_diff={max_pre_load_diff:.6f} | "
-            f"max_post_load_diff={max_post_load_diff:.6f}"
-        )
+        load_edit_checkpoint(pipe_edit.transformer, args.edit_ckpt)
 
     seed_everything(args.seed, True)
     if args.prompts is None:

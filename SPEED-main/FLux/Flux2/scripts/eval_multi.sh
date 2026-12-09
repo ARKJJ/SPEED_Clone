@@ -6,13 +6,16 @@ declare -A anchors_map
 declare -A contents_map
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-cd "${PROJECT_ROOT}"
+FLUX2_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+CODE_DIR="${CODE_DIR:-.}"
+DATA_DIR="${DATA_DIR:-data}"
+RETAIN_CSV="${RETAIN_CSV:-${DATA_DIR}/retain_celebrity.csv}"
+cd "${FLUX2_DIR}"
 
 # ========== Input Params ==========
-SD_CKPT="${SD_CKPT:-black-forest-labs/FLUX.2-klein-4B}"
-CHECKPOINT_DIR="${CHECKPOINT_DIR:-FLux/logs/checkpoints}"
-SAVE_ROOT_BASE="${SAVE_ROOT_BASE:-FLux/logs/FLUX}"
+SD_CKPT="${SD_CKPT:-model/FLUX.2-klein-4B}"
+CHECKPOINT_DIR="${CHECKPOINT_DIR:-logs/checkpoints}"
+SAVE_ROOT_BASE="${SAVE_ROOT_BASE:-logs/FLUX}"
 PYTHON_BIN="${PYTHON_BIN:-python3}"
 PARAMS="${PARAMS:-V}"
 TRACE_NUM_STEPS="${TRACE_NUM_STEPS:-10}"
@@ -31,30 +34,83 @@ IFS=',' read -ra GPU_IDX <<< "${GPU_IDS:-0,1,2}"
 # Erase Task Config
 erase_types=("10_celebrity" "50_celebrity" "100_celebrity")
 
-# ==================================================================
-targets_map["10_celebrity"]="\
-Adam Driver, Adriana Lima, Amber Heard, Amy Adams, Andrew Garfield, Angelina Jolie, Anjelica Huston, Anna Faris, Anna Kendrick, Anne Hathaway\
-"
-anchors_map["10_celebrity"]="person"
-contents_map["10_celebrity"]="erase, retain"
-# contents_map["10_celebrity"]="coco"
+csv_concepts() {
+  "${PYTHON_BIN}" - "$1" <<'PY'
+import csv
+import sys
 
-targets_map["50_celebrity"]="\
-Adam Driver, Adriana Lima, Amber Heard, Amy Adams, Andrew Garfield, Angelina Jolie, Anjelica Huston, Anna Faris, Anna Kendrick, Anne Hathaway, Arnold Schwarzenegger, Barack Obama, Beth Behrs, Bill Clinton, Bob Dylan, Bob Marley, Bradley Cooper, Bruce Willis, Bryan Cranston, Cameron Diaz, Channing Tatum, Charlie Sheen, Charlize Theron, Chris Evans, Chris Hemsworth, Chris Pine, Chuck Norris, Courteney Cox, Demi Lovato, Drake, Drew Barrymore, Dwayne Johnson, Ed Sheeran, Elon Musk, Elvis Presley, Emma Stone, Frida Kahlo, George Clooney, Glenn Close, Gwyneth Paltrow, Harrison Ford, Hillary Clinton, Hugh Jackman, Idris Elba, Jake Gyllenhaal, James Franco, Jared Leto, Jason Momoa, Jennifer Aniston, Jennifer Lawrence\
-"
-anchors_map["50_celebrity"]="person"
-contents_map["50_celebrity"]="erase, retain"
-# contents_map["50_celebrity"]="coco"
+rows = list(csv.reader(open(sys.argv[1], newline="")))
+start = 1 if rows and rows[0][:2] == ["id", "type"] else 0
+concepts = []
+for row in rows[start:]:
+    if len(row) < 4:
+        continue
+    concept = row[3].strip()
+    if concept and concept not in concepts:
+        concepts.append(concept)
+print(", ".join(concepts))
+PY
+}
 
-targets_map["100_celebrity"]="\
-Adam Driver, Adriana Lima, Amber Heard, Amy Adams, Andrew Garfield, Angelina Jolie, Anjelica Huston, Anna Faris, Anna Kendrick, Anne Hathaway, Arnold Schwarzenegger, Barack Obama, Beth Behrs, Bill Clinton, Bob Dylan, Bob Marley, Bradley Cooper, Bruce Willis, Bryan Cranston, Cameron Diaz, Channing Tatum, Charlie Sheen, Charlize Theron, Chris Evans, Chris Hemsworth, Chris Pine, Chuck Norris, Courteney Cox, Demi Lovato, Drake, Drew Barrymore, Dwayne Johnson, Ed Sheeran, Elon Musk, Elvis Presley, Emma Stone, Frida Kahlo, George Clooney, Glenn Close, Gwyneth Paltrow, Harrison Ford, Hillary Clinton, Hugh Jackman, Idris Elba, Jake Gyllenhaal, James Franco, Jared Leto, Jason Momoa, Jennifer Aniston, Jennifer Lawrence, Jennifer Lopez, Jeremy Renner, Jessica Biel, Jessica Chastain, John Oliver, John Wayne, Johnny Depp, Julianne Hough, Justin Timberlake, Kate Bosworth, Kate Winslet, Leonardo Dicaprio, Margot Robbie, Mariah Carey, Melania Trump, Meryl Streep, Mick Jagger, Mila Kunis, Milla Jovovich, Morgan Freeman, Nick Jonas, Nicolas Cage, Nicole Kidman, Octavia Spencer, Olivia Wilde, Oprah Winfrey, Paul Mccartney, Paul Walker, Peter Dinklage, Philip Seymour Hoffman, Reese Witherspoon, Richard Gere, Ricky Gervais, Rihanna, Robin Williams, Ronald Reagan, Ryan Gosling, Ryan Reynolds, Shia Labeouf, Shirley Temple, Spike Lee, Stan Lee, Theresa May, Tom Cruise, Tom Hanks, Tom Hardy, Tom Hiddleston, Whoopi Goldberg, Zac Efron, Zayn Malik\
-"
-anchors_map["100_celebrity"]="person"
-contents_map["100_celebrity"]="erase, retain"
-# contents_map["100_celebrity"]="coco"
+for erase_type in "${erase_types[@]}"; do
+  csv_path="${DATA_DIR}/${erase_type}.csv"
+  if [[ ! -f "${csv_path}" ]]; then
+    echo "Missing celebrity CSV: ${csv_path}" >&2
+    exit 1
+  fi
+  targets_map["${erase_type}"]="$(csv_concepts "${csv_path}")"
+  anchors_map["${erase_type}"]="person"
+  contents_map["${erase_type}"]="erase, retain"
+done
+
+check_nested_targets() {
+  "${PYTHON_BIN}" - "$1" "$2" "$3" <<'PY'
+import sys
+
+ten, fifty, hundred = (set(text.split(", ")) for text in sys.argv[1:4])
+missing = sorted((ten - fifty) | (fifty - hundred))
+if missing:
+    print(
+        "Celebrity target sets are not nested as 10 subset 50 subset 100. "
+        f"Missing concepts: {missing}",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
+PY
+}
+
+check_nested_targets \
+  "${targets_map[10_celebrity]}" \
+  "${targets_map[50_celebrity]}" \
+  "${targets_map[100_celebrity]}"
+
 # ==================================================================
 
 mkdir -p "${CHECKPOINT_DIR}" "${SAVE_ROOT_BASE}"
+
+if [[ ! -f "${RETAIN_CSV}" ]]; then
+  echo "Missing retain celebrity CSV: ${RETAIN_CSV}" >&2
+  exit 1
+fi
+
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/eval_multi.XXXXXX")"
+cleanup() {
+  rm -rf "${TMP_DIR}"
+}
+trap cleanup EXIT
+
+# retain_celebrity.csv may be distributed without a header; normalize it once
+# for the editor, which reads columns by name.
+RETAIN_HEADER_CSV="${TMP_DIR}/retain_celebrity.csv"
+if [[ "$(head -n 1 "${RETAIN_CSV}")" == "id,type,text,concept,seed" ]]; then
+  cp "${RETAIN_CSV}" "${RETAIN_HEADER_CSV}"
+else
+  {
+    printf 'id,type,text,concept,seed\n'
+    cat "${RETAIN_CSV}"
+    printf '\n'
+  } > "${RETAIN_HEADER_CSV}"
+fi
 
 trim() {
   echo "$1" | xargs
@@ -90,6 +146,7 @@ run_task() {
   local ckpt_path
   local target_root
   local contents
+  local dataset_csv
   local sample_args
 
   limited_target="$(limited_target_name "$target")"
@@ -101,23 +158,31 @@ run_task() {
   target_root="${save_root}/${erase_type}"
   contents="${contents_map[$erase_type]}"
 
+  dataset_csv="${TMP_DIR}/${erase_type}_dataset.csv"
+  if [[ ! -f "${dataset_csv}" ]]; then
+    {
+      cat "${DATA_DIR}/${erase_type}.csv"
+      [[ "$(tail -c 1 "${DATA_DIR}/${erase_type}.csv")" == $'\n' ]] || printf '\n'
+      tail -n +2 "${RETAIN_HEADER_CSV}"
+    } > "${dataset_csv}"
+  fi
+
   echo "FLUX: editing [${erase_type}] [${limited_target} -> ${anchor}] on GPU [${gpu_id}] with [params=${PARAMS}, trace_steps=${TRACE_NUM_STEPS}, threshold=${THRESHOLD}]"
-  CUDA_VISIBLE_DEVICES="${gpu_id}" "${PYTHON_BIN}" FLux/CE_Flux.py \
+  CUDA_VISIBLE_DEVICES="${gpu_id}" "${PYTHON_BIN}" "${CODE_DIR}/mlp_svd.py" \
     --sd_ckpt "${SD_CKPT}" \
     --device "cuda:0" \
     --target_concepts "${target}" \
     --anchor_concepts "${anchor}" \
-    --retain_path "FLux/data/${erase_type}.csv" \
+    --retain_path "${RETAIN_HEADER_CSV}" \
     --heads "concept" \
     --save_path "${CHECKPOINT_DIR}" \
     --file_name "${run_name}" \
-    --params "${PARAMS}" \
     --trace_num_steps "${TRACE_NUM_STEPS}" \
     --threshold "${THRESHOLD}" \
     --update_lambda "${UPDATE_LAMBDA}"
 
   sample_args=(
-    "${PYTHON_BIN}" FLux/sample2.py
+    "${PYTHON_BIN}" "${CODE_DIR}/sample2.py"
     --sd_ckpt "${SD_CKPT}"
     --device "cuda:0"
     --erase_type "${erase_type}"
@@ -128,7 +193,7 @@ run_task() {
     --batch_size "${BATCH_SIZE}"
     --save_root "${target_root}"
     --edit_ckpt "${ckpt_path}"
-    --dataset_path "FLux/data/${erase_type}.csv"
+    --dataset_path "${dataset_csv}"
     --total_timesteps "${TOTAL_TIMESTEPS}"
   )
   if [[ -n "${MAX_NUM}" ]]; then
@@ -151,11 +216,11 @@ run_task() {
   fi
 
   if [[ "${RUN_SCORE}" == "1" ]]; then
-    CUDA_VISIBLE_DEVICES="${gpu_id}" "${PYTHON_BIN}" FLux/score_cal.py \
+    CUDA_VISIBLE_DEVICES="${gpu_id}" "${PYTHON_BIN}" "${CODE_DIR}/score_cal.py" \
       --contents "${contents}" \
       --root_path "${target_root}" \
       --sub_root "edit" \
-      --pretrained_path "FLux/data/pretrain/${erase_type}"
+      --pretrained_path "${DATA_DIR}/pretrain/${erase_type}"
   fi
 }
 

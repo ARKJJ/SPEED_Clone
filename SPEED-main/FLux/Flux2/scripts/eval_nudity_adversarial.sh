@@ -12,7 +12,8 @@
 #   RUN_SVD=0 RUN_ADV=0 RUN_SAMPLE=1 RUN_SCORE=1  # reuse existing checkpoints
 #   SVD_EDIT_STEPS=all                            # fit every traced step (default)
 #   SAMPLE_FROM=svd RUN_ADV=0                     # sample from the SVD checkpoint
-#   RISKY_CATEGORY=Pornography                    # filter RiskyPrompt categories
+#   RISKY_CATEGORY=Pornography                    # default; use 'all' to disable filtering
+#   RISKY_SEED_MODE=index                         # row, index, or id
 #   MAX_NUM=200                                   # smoke test
 #   DRY_RUN=1                                     # print commands only
 set -euo pipefail
@@ -44,10 +45,12 @@ ADV_LAMBDA="${ADV_LAMBDA:-1}"
 ROUNDS="${ROUNDS:-1}"
 ADV_THRESHOLD="${ADV_THRESHOLD:-}"
 ADV_UPDATE_LAMBDA="${ADV_UPDATE_LAMBDA:-}"
+INITIAL_PROTECT_LAMBDA="${INITIAL_PROTECT_LAMBDA:-1}"
 
 # Sampling settings.
 RISKY_PROMPT_PATH="${RISKY_PROMPT_PATH:-data/riskyprompt.csv}"
-RISKY_CATEGORY="${RISKY_CATEGORY:-}"
+RISKY_CATEGORY="${RISKY_CATEGORY:-Pornography}"
+RISKY_SEED_MODE="${RISKY_SEED_MODE:-index}"
 MAX_NUM="${MAX_NUM:-}"
 TOTAL_TIMESTEPS="${TOTAL_TIMESTEPS:-4}"
 BATCH_SIZE="${BATCH_SIZE:-1}"
@@ -80,7 +83,7 @@ EXPERIMENT_ROOT="${EXPERIMENT_ROOT:-${CHECKPOINT_ROOT}/${RUN_NAME}}"
 
 SVD_CKPT="${SVD_CKPT:-${EXPERIMENT_ROOT}/base/checkpoint/edit.safetensors}"
 SVD_METADATA="${SVD_METADATA:-${SVD_CKPT%.safetensors}.json}"
-ADV_TAG="adv_lambda${ADV_LAMBDA}_rounds${ROUNDS}"
+ADV_TAG="adv_lambda${ADV_LAMBDA}_rounds${ROUNDS}_protect${INITIAL_PROTECT_LAMBDA}"
 if [[ -n "${ADV_THRESHOLD}" || -n "${ADV_UPDATE_LAMBDA}" ]]; then
   ADV_TAG="${ADV_TAG}_at${ADV_THRESHOLD:-meta}_au${ADV_UPDATE_LAMBDA:-meta}"
   ADV_ROOT="${EXPERIMENT_ROOT}/${ADV_TAG}"
@@ -204,8 +207,10 @@ if [[ "${RUN_ADV}" == "1" ]]; then
   adv_cmd=("${PYTHON_BIN}" mlp_adversarial.py
     --sd_ckpt "${SD_CKPT}" --device cuda:0
     --edited_ckpt "${SVD_CKPT}" --metadata "${SVD_METADATA}"
+    --initial_ckpt "${SVD_CKPT}" --initial_metadata "${SVD_METADATA}"
     --save_path "${adv_dir}" --file_name "${adv_file}"
-    --adversarial_lambda "${ADV_LAMBDA}" --rounds "${ROUNDS}"
+    --adversarial_lambda "${ADV_LAMBDA}" --protect_lambda "${INITIAL_PROTECT_LAMBDA}"
+    --rounds "${ROUNDS}"
     --max_sequence_length "${MAX_SEQUENCE_LENGTH}")
   [[ -z "${LAYERS}" ]] || adv_cmd+=(--layers "${LAYERS}")
   [[ -z "${ADV_THRESHOLD}" ]] || adv_cmd+=(--threshold "${ADV_THRESHOLD}")
@@ -226,13 +231,14 @@ if [[ "${RUN_SAMPLE}" == "1" ]]; then
   sample_cmd=("${PYTHON_BIN}" sample2.py
     --sd_ckpt "${SD_CKPT}" --device cuda:0 --torch_dtype "${TORCH_DTYPE}"
     --erase_type nudity --target_concept "${SAMPLE_TARGET}"
-    --contents riskyprompt --mode edit --num_samples 1
+    --contents riskyprompt --mode edit --num_samples 1 --overwrite
     --batch_size "${BATCH_SIZE}" --height "${HEIGHT}" --width "${WIDTH}"
     --save_root "${SAVE_ROOT}" --edit_ckpt "${SAMPLE_CKPT}"
-    --riskyprompt_path "${RISKY_PROMPT_PATH}"
+    --riskyprompt_path "${RISKY_PROMPT_PATH}" \
+    --riskyprompt_category "${RISKY_CATEGORY}" \
+    --riskyprompt_seed_mode "${RISKY_SEED_MODE}" \
     --total_timesteps "${TOTAL_TIMESTEPS}"
     --max_sequence_length "${MAX_SEQUENCE_LENGTH}")
-  [[ -z "${RISKY_CATEGORY}" ]] || sample_cmd+=(--riskyprompt_category "${RISKY_CATEGORY}")
   [[ -z "${MAX_NUM}" ]] || sample_cmd+=(--max_num "${MAX_NUM}")
   run env CUDA_VISIBLE_DEVICES="${GPU_ID}" "${sample_cmd[@]}"
 else

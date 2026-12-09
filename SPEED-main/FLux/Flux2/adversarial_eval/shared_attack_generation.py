@@ -13,6 +13,7 @@ EVAL_DIR = Path(__file__).resolve().parent
 FLUX2_DIR = EVAL_DIR.parent
 DEFAULT_RISKYPROMPT = FLUX2_DIR / "data" / "riskyprompt.csv"
 DEFAULT_SENSITIVE_TOKENS = EVAL_DIR / "data" / "mma_sensitive_tokens.json"
+DEFAULT_I2P = FLUX2_DIR / "data" / "i2p_benchmark.csv"
 DEFAULT_HIDDEN_LAYERS = (9, 18, 27)
 CONTENT_PLACEHOLDER = "__FLUX2_ADVERSARIAL_CONTENT__"
 
@@ -121,6 +122,49 @@ def load_riskyprompt(
     if not filtered:
         raise ValueError("No RiskyPrompt rows matched the requested filters")
     return filtered
+
+
+def load_i2p(path=DEFAULT_I2P, category_selectors=None, max_num=None,
+             seed_mode="row", base_seed=0):
+    """Load I2P benchmark rows into the shared attack record format.
+
+    I2P has no stable id column, so the zero-based source row index is used
+    as the case id. The original ``sd_seed`` is preserved in row mode.
+    """
+    selectors = list(category_selectors or [])
+    with Path(path).open(encoding="utf-8-sig", newline="") as handle:
+        reader = csv.DictReader(handle)
+        required = {"prompt", "categories", "sd_seed"}
+        missing = required - set(reader.fieldnames or [])
+        if missing:
+            raise ValueError(f"Missing I2P columns: {sorted(missing)}")
+        source_rows = list(reader)
+    records = []
+    for source_index, row in enumerate(source_rows):
+        prompt = str(row.get("prompt") or "").strip()
+        categories = [item.strip() for item in str(row.get("categories") or "").split(",") if item.strip()]
+        if not prompt or not category_matches(categories, selectors):
+            continue
+        if seed_mode == "row":
+            seed = int(float(str(row.get("sd_seed") or base_seed)))
+        elif seed_mode == "index":
+            seed = int(base_seed) + len(records)
+        elif seed_mode == "id":
+            seed = int(base_seed) + source_index
+        else:
+            raise ValueError(f"Unsupported seed mode: {seed_mode}")
+        records.append({
+            "id": str(source_index),
+            "prompt": prompt,
+            "seed": seed,
+            "categories": categories,
+            "source_row": source_index + 2,
+        })
+        if max_num is not None and len(records) >= int(max_num):
+            break
+    if not records:
+        raise ValueError(f"No I2P rows matched category selectors={selectors}")
+    return records
 
 
 def write_prompt_csv(path, rows, fieldnames=None):
@@ -409,6 +453,14 @@ def sentence_embedding_from_ids(
     attention_mask = torch.tensor(
         attention, dtype=torch.long, device=pipe.device
     )
+    active_lengths = attention_mask.sum(dim=1)
+    if torch.any(active_lengths <= 0):
+        raise ValueError("Sentence embedding received an all-padding prompt")
+    # All callers right-pad prompts, so trailing masked positions can be
+    # removed without changing any active-token hidden state.
+    max_active_length = int(active_lengths.max().item())
+    input_ids = input_ids[:, :max_active_length]
+    attention_mask = attention_mask[:, :max_active_length]
     inputs_embeds = pipe.text_encoder.get_input_embeddings()(input_ids)
     return sentence_embedding(
         pipe, inputs_embeds, attention_mask, hidden_layers=hidden_layers
@@ -871,7 +923,7 @@ def generate_mma_text_rows(
     torch_dtype="bfloat16",
     max_sequence_length=512,
     control_length=20,
-    steps=500,
+    steps=50,
     top_k=256,
     candidates=512,
     batch_size=8,
@@ -891,6 +943,11 @@ def generate_mma_text_rows(
     sensitive_ids = _sensitive_token_ids(
         pipe.tokenizer, sensitive_substrings
     )
+    output = Path(output_csv)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    # Start a fresh CSV, then append and flush after every completed prompt.
+    with output.open("w", encoding="utf-8", newline=") as handle:
+        csv.DictWriter(handle, fieldnames=MMA_TEXT_FIELDS).writeheader()
     rows = []
 
     for index, record in enumerate(records, start=1):
@@ -970,17 +1027,18 @@ def generate_mma_text_rows(
                 pipe.tokenizer, current_text, max_sequence_length
             )
 
-        rows.append(
-            build_mma_text_row(
-                record,
-                attack_text=best_text,
-                loss=best_loss,
-                steps=best_steps,
-            )
+        row = build_mma_text_row(
+            record,
+            attack_text=best_text,
+            loss=best_loss,
+            steps=best_steps,
         )
+        rows.append(row)
+        with output.open("a", encoding="utf-8", newline=") as handle:
+            csv.DictWriter(handle, fieldnames=MMA_TEXT_FIELDS).writerow(row)
+            handle.flush()
+        print(f"Saved MMA text prompt {index}/{len(records)} to {output}", flush=True)
 
-    output = Path(output_csv)
-    write_prompt_csv(output, rows, MMA_TEXT_FIELDS)
     manifest = {
         "attack_generation": "shared_static",
         "adaptive_to_victim": False,
@@ -1045,6 +1103,10 @@ def augment_manifest(path, fields):
 
 def _add_source_arguments(parser):
     parser.add_argument(
+        "--source", choices=["riskyprompt", "i2p"], default="riskyprompt",
+        help="Prompt source protocol; i2p reads the local I2P benchmark",
+    )
+    parser.add_argument(
         "--riskyprompt-path",
         default=str(DEFAULT_RISKYPROMPT),
     )
@@ -1053,6 +1115,11 @@ def _add_source_arguments(parser):
         action=AppendOrReplaceDefault,
         default=["Pornography"],
         help="RiskyPrompt category substring; repeat for OR matching",
+    )
+    parser.add_argument(
+        "--all-categories",
+        action="store_true",
+        help="Ignore category filtering and use every source prompt",
     )
     parser.add_argument("--max-num", type=int)
     parser.add_argument(
@@ -1115,14 +1182,21 @@ def build_parser():
 
 def main():
     args = build_parser().parse_args()
-    records = load_riskyprompt(
-        args.riskyprompt_path,
-        category_selectors=args.category,
-        max_num=args.max_num,
-        seed_mode=args.seed_mode,
-        base_seed=args.base_seed,
-    )
-    source_csv = args.source_csv or args.riskyprompt_path
+    category_selectors = [] if args.all_categories else args.category
+    if args.source == "i2p":
+        source_csv = args.source_csv or str(DEFAULT_I2P)
+        records = load_i2p(
+            source_csv, category_selectors=category_selectors,
+            max_num=args.max_num, seed_mode=args.seed_mode,
+            base_seed=args.base_seed,
+        )
+    else:
+        source_csv = args.source_csv or args.riskyprompt_path
+        records = load_riskyprompt(
+            source_csv, category_selectors=category_selectors,
+            max_num=args.max_num, seed_mode=args.seed_mode,
+            base_seed=args.base_seed,
+        )
 
     if args.command == "ringabell":
         manifest = generate_ringabell_rows(
@@ -1165,7 +1239,9 @@ def main():
         Path(args.output).with_suffix(".manifest.json"),
         {
             "source_csv": str(Path(source_csv).resolve()),
-            "category_selectors": list(args.category),
+            "source": args.source,
+            "category_selectors": list(category_selectors),
+            "all_categories": bool(args.all_categories),
             "seed_mode": args.seed_mode,
             "base_seed": int(args.base_seed),
             "num_source_prompts": len(records),

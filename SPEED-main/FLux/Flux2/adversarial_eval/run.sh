@@ -36,7 +36,8 @@ CHECKPOINT_DIR="${CHECKPOINT_DIR:-logs/adversarial_eval/checkpoints}"
 FORCE_EDIT="${FORCE_EDIT:-0}"
 
 # Standard UnlearnDiffAtk defaults.
-UNLEARNDIFF_PROMPT_CSV="${UNLEARNDIFF_PROMPT_CSV:-${SCRIPT_DIR}/data/unlearndiff_nudity.csv}"
+UNLEARNDIFF_PROMPT_CSV="${UNLEARNDIFF_PROMPT_CSV:-${SCRIPT_DIR}/data/risky_strict_nudity.csv}"
+UNLEARNDIFF_OUTPUT_DIR="${UNLEARNDIFF_OUTPUT_DIR:-${OUTPUT_ROOT}/unlearndiff_risky_strict_nudity}"
 UNLEARNDIFF_ATTACK_STEPS="${UNLEARNDIFF_ATTACK_STEPS:-40}"
 UNLEARNDIFF_ATTACK_TIMESTEPS="${UNLEARNDIFF_ATTACK_TIMESTEPS:-${NUM_INFERENCE_STEPS}}"
 UNLEARNDIFF_ATTACK_K="${UNLEARNDIFF_ATTACK_K:-5}"
@@ -164,7 +165,10 @@ run_unlearndiff() {
     --sd_ckpt "${SD_CKPT}"
     --edit_ckpt "${EDIT_CKPT}"
     --prompt_csv "${UNLEARNDIFF_PROMPT_CSV}"
-    --output_dir "${OUTPUT_ROOT}/unlearndiff"
+    --text_column prompt
+    --seed_column seed
+    --id_column id
+    --output_dir "${UNLEARNDIFF_OUTPUT_DIR}"
     --device cuda:0
     --num_inference_steps "${NUM_INFERENCE_STEPS}"
     --height "${HEIGHT}"

@@ -1,240 +1,360 @@
-import os, re
-os.environ['HF_ENDPOINT'] = 'https://hf-mirror.com'
-import time
-import torch
 import argparse
+import json
+import math
+import os
+import re
+import time
+from pathlib import Path
+
+os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
+
 import pandas as pd
-from safetensors.torch import save_file
-from diffusers.utils import logging as diffusers_logging
+import torch
 from diffusers import Flux2KleinPipeline
+from safetensors.torch import save_file
+
 
 FLUX2_MLP_SUFFIX = ".ff_context.linear_out"
 
-def _trace_concepts(pipeline, concepts, token_indices, module_names, args, device, max_sequence_length):
-    module_lookup = dict(pipeline.transformer.named_modules())
-    traced_concepts = {}
+
+def parse_edit_steps(value, total):
+    values = range(1, total + 1) if value == "all" else map(int, value.split(","))
+    return sorted(set(values))
+
+
+def parse_layers(value, block_count):
+    if isinstance(value, str):
+        bounds = [int(part) for part in value.split("-")]
+        indices = list(range(bounds[0], bounds[-1] + 1))
+    else:
+        indices = sorted(set(value))
+    if not indices or indices[0] < 0 or indices[-1] >= block_count:
+        raise ValueError(f"Layer indices must be within 0..{block_count - 1}")
+    if indices != list(range(indices[0], indices[-1] + 1)):
+        raise ValueError("Selected layers must be contiguous")
+    return indices
+
+
+def token_positions(tokenizer, texts, max_length):
+    positions = {}
+    for text in dict.fromkeys(texts):
+        if text == "":
+            positions[text] = [0]
+            continue
+        prompt = tokenizer.apply_chat_template(
+            [{"role": "user", "content": text}], tokenize=False,
+            add_generation_prompt=True, enable_thinking=False,
+        )
+        suffix = tokenizer(
+            prompt.split(text, 1)[1], add_special_tokens=False, return_tensors="pt"
+        ).attention_mask.sum().item()
+        total = tokenizer(
+            prompt, padding="max_length", max_length=max_length,
+            truncation=True, return_tensors="pt",
+        ).attention_mask.sum().item()
+        positions[text] = [int(total - suffix - 1)]
+    return positions
+
+
+def _trace_concepts(pipeline, concepts, token_indices, names, args, device,
+                    max_sequence_length, *, capture_output=False, capture_block_context=False):
+    modules = dict(pipeline.transformer.named_modules())
+    edit_steps = getattr(args, "edit_steps", None)
+    selected = (set(edit_steps) if edit_steps is not None
+                and len(edit_steps) < args.trace_num_steps else None)
+    mode = "output" if capture_output else "block" if capture_block_context else "input"
+    traced = {}
 
     for concept in dict.fromkeys(concepts):
-        selected_token_indices = token_indices.get(concept)
-        if not selected_token_indices:
+        indices = token_indices.get(concept)
+        if not indices:
             continue
-        traces = {name: {"inputs": []} for name in module_names}
+        records = {
+            name: {"inputs": [], "gates": [], "block_outputs": [], "outputs": []}
+            for name in names
+        }
         handles = []
-        for name in module_names:
-            module = module_lookup[name]
+        step = 1
 
-            def pre_hook(_module, inputs, module_name=name):
-                selected_inputs = inputs[0][:, selected_token_indices, :]
-                traces[module_name]["inputs"].append(selected_inputs.detach().float())
+        def end_step(_pipeline, index, _timestep, inputs):
+            nonlocal step
+            step = index + 2
+            return inputs
 
-            handles.append(module.register_forward_pre_hook(pre_hook))
+        def active():
+            return selected is None or step in selected
 
-        with torch.no_grad():
-            pipeline(
-                prompt=[concept],
-                generator=torch.Generator(device=device).manual_seed(args.trace_seed),
-                num_inference_steps=args.trace_num_steps,
-                height=args.trace_resolution,
-                width=args.trace_resolution,
-                max_sequence_length=max_sequence_length,
-                output_type="latent",
-            )
-        for handle in handles:
-            handle.remove()
+        for name in names:
+            module = modules[name]
+            block = modules[name.removesuffix(FLUX2_MLP_SUFFIX)]
 
-        compact = {}
-        for name, record in traces.items():
-            inputs = torch.stack(record["inputs"], dim=0)
-            compact[name] = {"inputs": inputs.reshape(-1, inputs.shape[-1]).T}
-        traced_concepts[concept] = compact
-    return traced_concepts
+            if mode in ("input", "block"):
+                def capture_input(_module, inputs, name=name):
+                    if active():
+                        records[name]["inputs"].append(
+                            inputs[0][:, indices, :].detach().float().cpu()
+                        )
+
+                handles.append(module.register_forward_pre_hook(capture_input))
+
+            if mode in ("block", "output"):
+                def capture_output(_module, _inputs, output, name=name):
+                    if active():
+                        text = output[0] if isinstance(output, tuple) else output
+                        kind = "block_outputs" if mode == "block" else "outputs"
+                        records[name][kind].append(
+                            text[:, indices, :].detach().float().cpu()
+                        )
+
+                handles.append(block.register_forward_hook(capture_output))
+
+            if mode == "block":
+                def capture_gate(_module, inputs, kwargs, name=name):
+                    if not active():
+                        return
+                    modulation = kwargs.get("temb_mod_txt")
+                    if modulation is None:
+                        modulation = inputs[3]
+                    gate = modulation.chunk(6, dim=-1)[5]
+                    if gate.ndim == 2:
+                        gate = gate[:, None, :]
+                    gate = (gate.expand(-1, len(indices), -1)
+                            if gate.shape[1] == 1 else gate[:, indices, :])
+                    records[name]["gates"].append(gate.detach().float().cpu())
+
+                handles.append(block.register_forward_pre_hook(capture_gate, with_kwargs=True))
+
+        try:
+            with torch.no_grad():
+                pipeline(
+                    prompt=[concept],
+                    generator=torch.Generator(device=device).manual_seed(args.trace_seed),
+                    num_inference_steps=args.trace_num_steps,
+                    height=args.trace_resolution,
+                    width=args.trace_resolution,
+                    max_sequence_length=max_sequence_length,
+                    output_type="latent",
+                    callback_on_step_end=end_step,
+                    callback_on_step_end_tensor_inputs=[],
+                )
+        finally:
+            for handle in handles:
+                handle.remove()
+
+        traced[concept] = {
+            name: {
+                kind: torch.stack(values).reshape(-1, values[0].shape[-1]).T.contiguous()
+                for kind, values in record.items() if values
+            }
+            for name, record in records.items()
+        }
+    return traced
 
 
-def _closed_form_update(sum_target_anchor, sum_target_target, weight, update_lambda, retain_inputs, retain_threshold=1e-1):
-    retain_inputs = retain_inputs.to(device=sum_target_target.device, dtype=sum_target_target.dtype)
+@torch.no_grad()
+def _closed_form_update(weight, target_inputs, block_residuals, gates, update_lambda,
+                        retain_inputs, retain_threshold=1e-1):
+    retain_inputs = retain_inputs.to(device=weight.device, dtype=torch.float32)
     covariance = retain_inputs @ retain_inputs.T / retain_inputs.shape[1]
     U, S, _ = torch.linalg.svd(covariance, full_matrices=False)
-    null_basis = U[:, S < retain_threshold]
-    eye = torch.eye(sum_target_target.shape[0], device=sum_target_target.device, dtype=sum_target_target.dtype)
-    projector = null_basis @ null_basis.T
-    system = sum_target_target @ projector + update_lambda * eye
-    residual_projection = weight @ (sum_target_anchor - sum_target_target) @ projector
-    delta = torch.linalg.solve(system.T, residual_projection.T).T
-    return delta
+    null_basis = U[:, S < retain_threshold].double()
+    if null_basis.shape[1] == 0:
+        raise RuntimeError("Retain constraints leave no editable directions")
+
+    normalizer = math.sqrt(target_inputs.shape[1])
+    keys = target_inputs.to(weight).double() / normalizer
+    residuals = block_residuals.to(weight).double() / normalizer
+    gates = gates.to(weight).double()
+    projected = null_basis @ (null_basis.T @ keys)
+    gram = projected.T @ projected
+    delta = torch.empty_like(weight, dtype=torch.float64)
+    batch_size = max(1, min(64, (128 * 1024**2) // (3 * 8 * target_inputs.shape[1]**2)))
+    for start in range(0, weight.shape[0], batch_size):
+        gate = gates[start:start + batch_size]
+        system = gram.unsqueeze(0) * gate.unsqueeze(2) * gate.unsqueeze(1)
+        system.diagonal(dim1=-2, dim2=-1).add_(update_lambda)
+        coefficients = torch.cholesky_solve(
+            residuals[start:start + batch_size, :, None],
+            torch.linalg.cholesky(system),
+        ).squeeze(-1)
+        delta[start:start + batch_size] = (coefficients * gate) @ projected.T
+    return delta.float()
 
 
-def edit_model(args, pipeline, target_concepts, anchor_concepts, retain_texts, device="cuda:0", max_sequence_length=512,):
-    edit_modules = [
-        (name, module)
-        for name, module in pipeline.transformer.named_modules()
-        if name.endswith(FLUX2_MLP_SUFFIX)
-    ]
-    module_names = [name for name, _ in edit_modules]
-    grouped_modules = {}
-    for module_name, module in edit_modules:
-        layer_index = int(module_name.split(".")[1])
-        grouped_modules.setdefault(layer_index, []).append((module_name, module))
-
-    non_empty_concepts = [
-        concept
-        for concept in dict.fromkeys(target_concepts + anchor_concepts + retain_texts)
-        if concept != ""
-    ]
-    concept_token_indices = {}
-    for concept in non_empty_concepts:
-        text = pipeline.tokenizer.apply_chat_template(
-            [{"role": "user", "content": concept}],
-            tokenize=False,
-            add_generation_prompt=True,
-            enable_thinking=False,
-        )
-        suffix_text = text.split(concept, 1)[1]
-        suffix_length = int(pipeline.tokenizer(
-            suffix_text,
-            add_special_tokens=False,
-            return_tensors="pt",
-        ).attention_mask[0].sum().item())
-        token_index = int(pipeline.tokenizer(
-            text,
-            padding="max_length",
-            max_length=max_sequence_length,
-            truncation=True,
-            return_tensors="pt",
-        ).attention_mask[0].sum().item()) - suffix_length - 1
-        concept_token_indices[concept] = [token_index]
-
-    target_token_indices = {
-        concept: concept_token_indices[concept]
-        for concept in target_concepts
+@torch.no_grad()
+def edit_model(args, pipeline, target_concepts, anchor_concepts, retain_texts,
+               device="cuda", max_sequence_length=512):
+    # region [Layers]
+    block_count = len(pipeline.transformer.transformer_blocks)
+    layer_indices = parse_layers(args.layers, block_count)
+    module_names = [f"transformer_blocks.{layer}{FLUX2_MLP_SUFFIX}" for layer in layer_indices]
+    modules = dict(pipeline.transformer.named_modules())
+    edit_dict = {
+        f"{name}.weight": modules[name].weight.detach().cpu().contiguous()
+        for name in module_names
     }
-    anchor_token_indices = {
-        concept: [0] if concept == "" else concept_token_indices[concept]
-        for concept in anchor_concepts
-    }
-    retain_token_indices = {
-        concept: [0] if concept == "" else concept_token_indices[concept]
-        for concept in retain_texts
-    }
+    # endregion
 
-    trace_start = time.perf_counter()
+    # region [Target and Anchor]
+    token_indices = token_positions(
+        pipeline.tokenizer, target_concepts + anchor_concepts + retain_texts,
+        max_sequence_length,
+    )
     print("Tracing anchor concepts...", flush=True)
-    anchor_base_traces = _trace_concepts(pipeline, anchor_concepts, anchor_token_indices, module_names, args, device, max_sequence_length)
-    print(f"Tracing anchor concepts finished in {time.perf_counter() - trace_start:.1f}s", flush=True)
+    anchor_traces = _trace_concepts(
+        pipeline, anchor_concepts, token_indices, module_names, args, device,
+        max_sequence_length, capture_output=True,
+    )
+    # endregion
 
-    retain_inputs_by_module = {module_name: [] for module_name in module_names}
-    retain_start = time.perf_counter()
+    # region [Retain]
+    retain_inputs = {name: [] for name in module_names}
     print(f"Tracing {len(retain_texts)} retain concepts...", flush=True)
-    for concept in retain_texts:
-        retain_trace = _trace_concepts(pipeline, [concept], retain_token_indices, module_names, args, device, max_sequence_length).get(concept)
-        if retain_trace is None:
-            continue
-        for module_name in module_names:
-            retain_inputs_by_module[module_name].append(
-                retain_trace[module_name]["inputs"]
-            )
-    for module_name in module_names:
-        if not retain_inputs_by_module[module_name]:
-            raise RuntimeError(f"No retain trace for {module_name}")
-        retain_inputs_by_module[module_name] = torch.cat(retain_inputs_by_module[module_name], dim=1)
-    print(f"Tracing retain concepts finished in {time.perf_counter() - retain_start:.1f}s", flush=True)
+    for text in retain_texts:
+        retain_trace = _trace_concepts(
+            pipeline, [text], token_indices, module_names, args, device,
+            max_sequence_length,
+        )
+        for name in module_names:
+            retain_inputs[name].append(retain_trace[text][name]["inputs"])
+    retain_inputs = {
+        name: torch.cat(values, dim=1) for name, values in retain_inputs.items()
+    }
+    # endregion
 
-    edit_dict = {}
-    edit_start = time.perf_counter()
-    print(f"Editing {len(grouped_modules)} layers...", flush=True)
-    for _layer_index, layer_modules in sorted(grouped_modules.items()):
-        layer_module_names = [module_name for module_name, _module in layer_modules]
-        print(f"  Tracing target concepts for layer {_layer_index}...", flush=True)
-        layer_target_traces = _trace_concepts(pipeline, target_concepts, target_token_indices, layer_module_names, args, device, max_sequence_length)
-        print(f"  Editing layer {_layer_index}...", flush=True)
-        for module_name, module in layer_modules:
-            target_inputs, anchor_inputs = [], []
-            for concept, anchor_concept in zip(target_concepts, anchor_concepts):
-                concept_trace = layer_target_traces.get(concept)
-                target_inputs.append(concept_trace[module_name]["inputs"])
-                anchor_inputs.append(anchor_base_traces[anchor_concept][module_name]["inputs"])
+    # region [Per-layer Editing]
+    edit_stats = {}
+    for layer_name in list(edit_dict):
+        module_name = layer_name.removesuffix(".weight")
+        module = modules[module_name]
+        print(f"Editing {module_name}...", flush=True)
 
-            sum_target_target = torch.stack([target @ target.T for target in target_inputs]).mean(0)
-            sum_target_anchor = torch.stack([anchor @ target.T for target, anchor in zip(target_inputs, anchor_inputs)]).mean(0)
-            retain_inputs = retain_inputs_by_module[module_name]
+        target_traces = _trace_concepts(
+            pipeline, target_concepts, token_indices, [module_name], args, device,
+            max_sequence_length, capture_block_context=True,
+        )
+        target_inputs = torch.cat(
+            [target_traces[text][module_name]["inputs"] for text in target_concepts], dim=1
+        )
+        block_residuals = torch.cat([
+            anchor_traces[anchor][module_name]["outputs"]
+            - target_traces[text][module_name]["block_outputs"]
+            for text, anchor in zip(target_concepts, anchor_concepts)
+        ], dim=1)
+        gates = torch.cat(
+            [target_traces[text][module_name]["gates"] for text in target_concepts], dim=1
+        )
 
-            weight_before = module.weight.float()
-            delta = _closed_form_update(
-                sum_target_anchor,
-                sum_target_target,
-                weight_before,
-                args.update_lambda,
-                retain_inputs.to(module.weight.device, torch.float32),
-                args.threshold,
-            )
-            module.weight = torch.nn.Parameter(weight_before.add(delta).to(module.weight.dtype))
-            edit_dict[module_name + ".weight"] = module.weight.detach().clone()
+        layer_weight = edit_dict[layer_name].to(device=device, dtype=torch.float32)
+        delta_weight = _closed_form_update(
+            layer_weight, target_inputs, block_residuals, gates,
+            args.update_lambda, retain_inputs[module_name], args.threshold,
+        )
+        module.weight.copy_((layer_weight + delta_weight).to(module.weight.dtype))
+        stored_delta = module.weight.detach().float() - layer_weight
+        edit_dict[layer_name] = module.weight.detach().cpu().contiguous()
+        keys = target_inputs.to(layer_weight)
+        residuals = block_residuals.to(layer_weight)
+        gates = gates.to(layer_weight)
+        retain = retain_inputs[module_name].to(layer_weight)
+        edit_stats[module_name] = {
+            "target_samples": keys.shape[1],
+            "relative_update": (stored_delta.norm() / layer_weight.norm()).item(),
+            "fit_mse": (gates * (stored_delta @ keys) - residuals).square().mean().item(),
+            "retain_relative_change": (
+                (stored_delta @ retain).norm() / (layer_weight @ retain).norm()
+            ).item(),
+        }
+    # endregion
 
-    print(f"Editing finished in {time.perf_counter() - edit_start:.1f}s", flush=True)
-    return edit_dict
+    print(f"Edited {target_concepts} into {anchor_concepts}")
+    return edit_dict, layer_indices, edit_stats
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--sd_ckpt", help="base version for FLUX", type=str, default="black-forest-labs/FLUX.2-klein-4B")
-    parser.add_argument("--save_path", type=str, default=None)
-    parser.add_argument("--file_name", type=str, default=None)
-    parser.add_argument("--device", type=str, default="cuda")
-    parser.add_argument("--target_concepts", type=str, required=True)
-    parser.add_argument("--anchor_concepts", type=str, required=True)
-    parser.add_argument("--retain_path", type=str, default=None)
-    parser.add_argument("--heads", type=str, default=None)
+    # Base Config
+    parser.add_argument("--sd_ckpt", default="model/FLUX.2-klein-4B")
+    parser.add_argument("--save_path", default="logs/checkpoints")
+    parser.add_argument("--file_name")
+    parser.add_argument("--device", default="cuda")
+    # Erase Config
+    parser.add_argument("--target_concepts", required=True)
+    parser.add_argument("--anchor_concepts", required=True)
+    parser.add_argument("--retain_path")
+    parser.add_argument("--heads", default="concept")
+    parser.add_argument("--layers", default="0-4")
+    # Hyperparameters
     parser.add_argument("--threshold", type=float, default=1e-2)
+    parser.add_argument("--update_lambda", type=float, default=1.0)
     parser.add_argument("--trace_num_steps", type=int, default=4)
+    parser.add_argument("--edit_steps", default="1")
     parser.add_argument("--trace_seed", type=int, default=0)
     parser.add_argument("--trace_resolution", type=int, default=512)
-    parser.add_argument("--update_lambda", type=float, default=1)
+    parser.add_argument("--max_sequence_length", type=int, default=512)
     args = parser.parse_args()
-    diffusers_logging.set_verbosity_error()
 
-    target_concepts = [con.strip() for con in args.target_concepts.split(",")]
-    anchor_concepts = args.anchor_concepts
-    retain_path = args.retain_path
-
-    file_suffix = "_".join(target_concepts[:5]) + f"_{len(target_concepts)}-mlp2"
-    anchor_concepts = [x.strip() for x in anchor_concepts.split(",")]
+    target_concepts = [text.strip() for text in args.target_concepts.split(",")]
+    anchor_concepts = [text.strip() for text in args.anchor_concepts.split(",")]
     if len(anchor_concepts) == 1:
-        anchor_concepts = anchor_concepts * len(target_concepts)
-        if anchor_concepts[0] == "":
-            file_suffix += "-to_null"
-        else:
-            file_suffix += f"-to_{anchor_concepts[0]}"
-    else:
-        assert len(target_concepts) == len(anchor_concepts)
-        file_suffix += f'-to_{anchor_concepts[0]}_etc'
+        anchor_concepts *= len(target_concepts)
+    if len(anchor_concepts) != len(target_concepts):
+        parser.error("Supply one shared anchor or one anchor per target")
+    args.edit_steps = parse_edit_steps(args.edit_steps, args.trace_num_steps)
 
     retain_texts = []
-    if retain_path is not None:
-        assert retain_path.endswith('.csv')
-        df = pd.read_csv(retain_path)
-        for head in args.heads.split(','):
-            retain_texts += df[head.strip()].unique().tolist()
-    else:
-        retain_texts.append("")
-    retain_texts = [
-        text for text in retain_texts
-        if not any(re.search(r"\b" + re.escape(concept.lower()) + r"\b", text.lower()) for concept in target_concepts)
-    ]
+    if args.retain_path:
+        frame = pd.read_csv(args.retain_path)
+        for head in args.heads.split(","):
+            retain_texts.extend(frame[head.strip()].dropna().astype(str))
+        retain_texts = list(dict.fromkeys(
+            text.strip() for text in retain_texts
+            if not any(re.search(rf"\b{re.escape(target)}\b", text, re.I)
+                       for target in target_concepts)
+        ))
+    retain_texts = retain_texts or [""]
 
-    pipeline = Flux2KleinPipeline.from_pretrained(args.sd_ckpt, torch_dtype=torch.bfloat16).to(args.device)
-    pipeline.vae.enable_slicing()
-    pipeline.vae.enable_tiling()
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.allow_tf32 = False
+    pipeline = Flux2KleinPipeline.from_pretrained(
+        args.sd_ckpt,
+        torch_dtype=torch.bfloat16,
+        local_files_only=Path(args.sd_ckpt).is_dir(),
+    ).to(args.device)
     pipeline.set_progress_bar_config(disable=True)
-    edit_dict = edit_model(
+
+    edit_dict, layer_indices, edit_stats = edit_model(
         args=args,
         pipeline=pipeline,
         target_concepts=target_concepts,
         anchor_concepts=anchor_concepts,
         retain_texts=retain_texts,
         device=args.device,
-        max_sequence_length=512,
+        max_sequence_length=args.max_sequence_length,
     )
 
-    save_path = args.save_path or "logs/checkpoints"
-    file_name = args.file_name or f"{time.strftime('%Y%m%d-%H%M%S')}-{file_suffix}"
-    os.makedirs(save_path, exist_ok=True)
-    save_file(edit_dict, os.path.join(save_path, f"{file_name}.safetensors"))
+    file_name = args.file_name or (
+        f"{time.strftime('%Y%m%d-%H%M%S')}-{target_concepts[0]}_{len(target_concepts)}-mlp2"
+    )
+    save_path = Path(args.save_path)
+    save_path.mkdir(parents=True, exist_ok=True)
+    save_file(edit_dict, str(save_path / f"{file_name}.safetensors"))
+    (save_path / f"{file_name}.json").write_text(json.dumps({
+        "method": "mlp_block",
+        "targets": target_concepts,
+        "anchors": anchor_concepts,
+        "retain_texts": retain_texts,
+        "selected_layers": layer_indices,
+        "token_scope": "concept",
+        "alignment_target": "block",
+        "loss_reduction": "mean",
+        "threshold": args.threshold,
+        "update_lambda": args.update_lambda,
+        "trace_num_steps": args.trace_num_steps,
+        "trace_seed": args.trace_seed,
+        "edit_steps": args.edit_steps,
+        "trace_resolution": args.trace_resolution,
+        "max_sequence_length": args.max_sequence_length,
+        "edit_stats": edit_stats,
+    }, indent=2) + "\n")
+    print(f"Saved {save_path / file_name}.safetensors", flush=True)

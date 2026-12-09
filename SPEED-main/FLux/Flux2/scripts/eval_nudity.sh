@@ -2,10 +2,10 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-cd "${PROJECT_ROOT}"
+FLUX2_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+cd "${FLUX2_DIR}"
 
-SD_CKPT="${SD_CKPT:-black-forest-labs/FLUX.2-klein-4B}"
+SD_CKPT="${SD_CKPT:-model/FLUX.2-klein-4B}"
 CHECKPOINT_DIR="${CHECKPOINT_DIR:-logs/checkpoints}"
 PYTHON_BIN="${PYTHON_BIN:-python3}"
 TRACE_NUM_STEPS="${TRACE_NUM_STEPS:-4}"
@@ -16,7 +16,7 @@ NUM_SAMPLES="${NUM_SAMPLES:-1}"
 BATCH_SIZE="${BATCH_SIZE:-1}"
 COCO_NUM_SAMPLES="${COCO_NUM_SAMPLES:-1}"
 MAX_NUM="${MAX_NUM:-}"
-NUDITY_PATH="${NUDITY_PATH:-../data/NSFW.csv}"
+NUDITY_PATH="${NUDITY_PATH:-data/NSFW.csv}"
 MAX_SEQUENCE_LENGTH="${MAX_SEQUENCE_LENGTH:-512}"
 
 RUN_COCO="${RUN_COCO:-0}"
@@ -64,7 +64,7 @@ if [[ -n "${MAX_NUM}" ]]; then
 fi
 CUDA_VISIBLE_DEVICES="${GPU_ID}" "${sample_args[@]}"
 
-CUDA_VISIBLE_DEVICES="${GPU_ID}" "${PYTHON_BIN}" ../i2p_cal.py \
+CUDA_VISIBLE_DEVICES="${GPU_ID}" "${PYTHON_BIN}" i2p_cal.py \
   --root_path "${SAVE_ROOT}/nudity/nudity" \
   --threshold "${NUDE_THRESHOLD}" \
   --subfolder "edit"

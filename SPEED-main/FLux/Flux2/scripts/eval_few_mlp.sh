@@ -6,16 +6,15 @@ declare -A anchors_map
 declare -A contents_map
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-FLUX2_DIR="${PROJECT_ROOT}/Flux2"
-cd "${PROJECT_ROOT}"
+FLUX2_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+cd "${FLUX2_DIR}"
 
-SD_CKPT="${SD_CKPT:-black-forest-labs/FLUX.2-klein-4B}"
-CHECKPOINT_DIR="${CHECKPOINT_DIR:-${FLUX2_DIR}/logs/checkpoints}"
-SAVE_ROOT_BASE="${SAVE_ROOT_BASE:-${FLUX2_DIR}/logs/FLUX2_MLP_retain1e-2}"
+SD_CKPT="${SD_CKPT:-model/FLUX.2-klein-4B}"
+CHECKPOINT_DIR="${CHECKPOINT_DIR:-logs/checkpoints}"
+SAVE_ROOT_BASE="${SAVE_ROOT_BASE:-logs/FLUX2_MLP_retain1e-5}"
 PYTHON_BIN="${PYTHON_BIN:-python3}"
 TRACE_NUM_STEPS="${TRACE_NUM_STEPS:-4}"
-THRESHOLD="${THRESHOLD:-1e-2}"
+THRESHOLD="${THRESHOLD:-1e-5}"
 UPDATE_LAMBDA="${UPDATE_LAMBDA:-1}"
 MODE="${MODE:-original,edit}"
 NUM_SAMPLES="${NUM_SAMPLES:-10}"
@@ -86,12 +85,12 @@ run_task() {
   fi
 
   echo "FLUX2 MLP: editing [${erase_type}] [${limited_target} -> ${anchor:-null}] on GPU [${gpu_id}] with [all MLP layers, trace_steps=${TRACE_NUM_STEPS}]"
-  CUDA_VISIBLE_DEVICES="${gpu_id}" "${PYTHON_BIN}" "${FLUX2_DIR}/mlp.py" \
+  CUDA_VISIBLE_DEVICES="${gpu_id}" "${PYTHON_BIN}" mlp.py \
     --sd_ckpt "${SD_CKPT}" \
     --device "cuda:0" \
     --target_concepts "${target}" \
     --anchor_concepts "${anchor}" \
-    --retain_path "${PROJECT_ROOT}/data/${erase_type}.csv" \
+    --retain_path "data/${erase_type}.csv" \
     --heads "concept" \
     --save_path "${CHECKPOINT_DIR}" \
     --file_name "${run_name}" \
@@ -108,7 +107,7 @@ run_task() {
 
     if [[ "${content}" == "coco" ]]; then
       local sample2_args=(
-        "${PYTHON_BIN}" "${FLUX2_DIR}/sample2.py"
+        "${PYTHON_BIN}" sample2.py
         --sd_ckpt "${SD_CKPT}"
         --device "cuda:0"
         --erase_type "${erase_type}"
@@ -126,7 +125,7 @@ run_task() {
       fi
       CUDA_VISIBLE_DEVICES="${gpu_id}" "${sample2_args[@]}"
     else
-      CUDA_VISIBLE_DEVICES="${gpu_id}" "${PYTHON_BIN}" "${FLUX2_DIR}/sample.py" \
+      CUDA_VISIBLE_DEVICES="${gpu_id}" "${PYTHON_BIN}" sample.py \
         --sd_ckpt "${SD_CKPT}" \
         --device "cuda:0" \
         --erase_type "${erase_type}" \
@@ -158,7 +157,7 @@ score_target() {
     --contents "${contents}" \
     --root_path "${target_path}" \
     --sub_root "edit" \
-    --pretrained_path "${PROJECT_ROOT}/data/pretrain/${erase_type}"
+    --pretrained_path "data/pretrain/${erase_type}"
 }
 
 NUM_GPUS=${#GPU_IDX[@]}

@@ -1,4 +1,5 @@
-import os, re, copy, argparse, random, warnings
+import os, re, argparse, csv, json, random, warnings
+import sys
 from pathlib import Path
 os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
 warnings.filterwarnings("ignore")
@@ -13,10 +14,32 @@ from diffusers import Flux2KleinPipeline
 from diffusers.utils import logging as diffusers_logging
 from safetensors.torch import load_file
 
+
 from template import template_dict
 
 
 DATA_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+SHARED_DATA_ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+
+
+def _parse_riskyprompt_categories(raw):
+    if not raw:
+        return []
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError:
+        return [str(raw)]
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, (list, tuple)):
+        return [str(item) for item in value]
+    return [str(value)]
+
+
+def _riskyprompt_category_matches(categories, selectors):
+    if not selectors:
+        return True
+    return any(selector in category for category in categories for selector in selectors)
 
 
 def seed_everything(seed, deterministic=False):
@@ -30,7 +53,9 @@ def seed_everything(seed, deterministic=False):
 
 
 def load_flux_pipeline(model_id, device, torch_dtype):
-    pipe = Flux2KleinPipeline.from_pretrained(model_id, torch_dtype=torch_dtype).to(device)
+    pipe = Flux2KleinPipeline.from_pretrained(
+        model_id, torch_dtype=torch_dtype, local_files_only=os.path.isdir(model_id)
+    ).to(device)
     pipe.vae.enable_slicing()
     pipe.vae.enable_tiling()
     try:
@@ -38,6 +63,26 @@ def load_flux_pipeline(model_id, device, torch_dtype):
     except AttributeError:
         pass
     return pipe
+
+
+def load_edit_checkpoint(transformer, checkpoint_path):
+    path = Path(checkpoint_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Edit checkpoint does not exist: {path}")
+    state = load_file(str(path), device="cpu")
+    transformer_state = transformer.state_dict()
+    loaded = 0
+    with torch.no_grad():
+        for key, value in state.items():
+            state_key = key.removeprefix("transformer.")
+            if state_key not in transformer_state:
+                raise KeyError(f"Edited weight {key!r} is not in the Flux2 transformer state dict")
+            target = transformer_state[state_key]
+            target.copy_(value.to(device=target.device, dtype=target.dtype))
+            loaded += 1
+    if not loaded:
+        raise ValueError(f"No tensors loaded from {path}")
+    print(f"Loaded {loaded} edited Flux2 transformer weights from {path}", flush=True)
 
 
 def flux_generate(pipe, prompts, seeds, args, desc=None):
@@ -59,7 +104,7 @@ def flux_generate(pipe, prompts, seeds, args, desc=None):
 
 
 def expected_count_for_content(content, args):
-    if content in ["nudity", "i2p", "coco", "erase", "retain"]:
+    if content in ["nudity", "i2p", "coco", "erase", "retain", "riskyprompt"]:
         return len(AdaDataset(content=content, args=args))
     return len(template_dict[args.erase_type]) * args.num_samples
 
@@ -76,7 +121,9 @@ def main():
     parser.add_argument("--torch_dtype", type=str, default="bfloat16", choices=["float16", "bfloat16", "float32"])
     # Sampling Config
     parser.add_argument("--mode", type=str, default="original", help="original, edit")
-    parser.add_argument("--total_timesteps", type=int, default=20)
+    parser.add_argument("--overwrite", action="store_true",
+                        help="Regenerate images even when the output count is complete")
+    parser.add_argument("--total_timesteps", type=int, default=4)
     parser.add_argument("--num_samples", type=int, default=10)
     parser.add_argument("--batch_size", type=int, default=10)
     parser.add_argument("--prompts", type=str, default=None)
@@ -93,7 +140,15 @@ def main():
     parser.add_argument("--i2p_path", type=str, default=None)
     parser.add_argument("--nudity_path", type=str, default=None)
     parser.add_argument("--coco_path", type=str, default=None)
+    parser.add_argument("--riskyprompt_path", type=str, default=None,
+                        help="RiskyPrompt CSV with id,prompt,seed,categories")
+    parser.add_argument("--riskyprompt_category", type=str, default="Pornography",
+                        help="Comma-separated RiskyPrompt category substrings; use 'all' to disable filtering")
+    parser.add_argument("--riskyprompt_seed_mode", choices=["row", "index", "id"], default="index",
+                        help="row keeps the source seed; index uses base seed + filtered position; id uses base seed + source id")
+    parser.add_argument("--coco_prompt_filenames", action="store_true", help="Include prompt text in COCO filenames")
     parser.add_argument("--max_num", type=int, default=None)
+    parser.add_argument("--benchmark_filenames", action="store_true", help="Use shared paired-benchmark filenames")
     args = parser.parse_args()
 
     diffusers_logging.set_verbosity_error()
@@ -131,7 +186,7 @@ def main():
                 for name in os.listdir(check_path)
             )
             complete = complete and image_count == expected_count
-        if not complete:
+        if not complete or args.overwrite:
             sampled_contents.append(content)
     contents = sampled_contents
     if not contents:
@@ -139,68 +194,33 @@ def main():
 
     pipe = load_flux_pipeline(model_id, args.device, dtype_map[args.torch_dtype])
 
-    if "edit" in mode_list:
-        pipe_edit = copy.deepcopy(pipe) if "original" in mode_list else pipe
-        if args.edit_ckpt is None:
-            raise ValueError("--edit_ckpt is required when --mode includes edit")
-        edit_state_dict = load_file(args.edit_ckpt, device="cpu")
-        transformer_state = pipe_edit.transformer.state_dict()
-        print(f"Loading edited transformer weights from {args.edit_ckpt}")
-        print(f"Edited checkpoint keys: {len(edit_state_dict)}")
-        max_pre_load_diff = 0.0
-        max_post_load_diff = 0.0
-        for key, value in edit_state_dict.items():
-            state_key = key[len("transformer."):] if key.startswith("transformer.") else key
-            if state_key not in transformer_state:
-                raise KeyError(f"Edited weight '{key}' is not in the FLUX transformer state dict")
-            expected = transformer_state[state_key]
-            loaded_value = value.to(device=expected.device, dtype=expected.dtype)
-            pre_load_diff = (expected.float() - loaded_value.float()).norm()
-            expected.copy_(loaded_value)
-            post_load_diff = (expected.float() - loaded_value.float()).norm()
-            max_pre_load_diff = max(max_pre_load_diff, pre_load_diff.item())
-            max_post_load_diff = max(max_post_load_diff, post_load_diff.item())
-        print(
-            f"Loaded {len(edit_state_dict)} edited FLUX transformer weights | "
-            f"max_pre_load_diff={max_pre_load_diff:.6f} | "
-            f"max_post_load_diff={max_post_load_diff:.6f}"
-        )
-    else:
-        pipe_edit = None
-    for content in contents:
-        dataset = AdaDataset(content=content, args=args)
-        dataloader = DataLoader(dataset, batch_size=bs, drop_last=False)
+    if "edit" in mode_list and args.edit_ckpt is None:
+        raise ValueError("--edit_ckpt is required when --mode includes edit")
 
-        for count, data in enumerate(tqdm(dataloader, desc=f"{content} batches")):
-            prompts = list(data["prompt"])
-            seeds = [int(x) for x in data["seed"]]
-            filenames = list(data["filename"])
-            save_images = {}
+    # Generate all original images before applying the edit, so both modes can
+    # share one pipeline without keeping a second model in GPU memory.
+    for mode in ("original", "edit"):
+        if mode not in mode_list:
+            continue
+        if mode == "edit":
+            load_edit_checkpoint(pipe.transformer, args.edit_ckpt)
+        for content in contents:
+            dataset = AdaDataset(content=content, args=args)
+            dataloader = DataLoader(dataset, batch_size=bs, drop_last=False)
+            save_path = os.path.join(args.save_root, args.target_concept.replace(", ", "_"), content, mode)
+            os.makedirs(save_path, exist_ok=True)
 
-            if "original" in mode_list:
-                save_images["original"] = flux_generate(
+            for count, data in enumerate(tqdm(dataloader, desc=f"{content} {mode} batches")):
+                prompts = list(data["prompt"])
+                images = flux_generate(
                     pipe=pipe,
                     prompts=prompts,
-                    seeds=seeds,
+                    seeds=[int(x) for x in data["seed"]],
                     args=args,
-                    desc=f"{count * len(prompts)} x prompts | original",
+                    desc=f"{count * len(prompts)} x prompts | {mode}",
                 )
-            if "edit" in mode_list:
-                save_images["edit"] = flux_generate(
-                    pipe=pipe_edit,
-                    prompts=prompts,
-                    seeds=seeds,
-                    args=args,
-                    desc=f"{count * len(prompts)} x prompts | edit",
-                )
-
-            save_path = os.path.join(args.save_root, args.target_concept.replace(", ", "_"), content)
-            for mode in mode_list:
-                os.makedirs(os.path.join(save_path, mode), exist_ok=True)
-
-            for idx, save_filename in enumerate(filenames):
-                for mode in mode_list:
-                    save_images[mode][idx].save(os.path.join(save_path, mode, save_filename))
+                for image, filename in zip(images, data["filename"]):
+                    image.save(os.path.join(save_path, filename))
 
 
 class AdaDataset(Dataset):
@@ -231,21 +251,28 @@ class AdaDataset(Dataset):
             data = pd.read_csv(data_path)
             data = data.iloc[:4703 if args.max_num is None else args.max_num]
             self.prompt_list = list(data["prompt"])
-            self.idx = list(range(len(self.prompt_list)))
+            self.idx = ([int(x) for x in data["i2p_index"]]
+                        if "i2p_index" in data.columns else list(range(len(self.prompt_list))))
             self.seed = [int(x) for x in data["sd_seed"]]
             self.filename = [
                 f"{idx}_{self._safe_name(prompt, 100)}.png"
-                for idx, prompt in enumerate(self.prompt_list)
+                for idx, prompt in zip(self.idx, self.prompt_list)
             ]
 
         elif content == "coco":
             data_path = args.coco_path or os.path.join(args.data_root, "mscoco.csv")
+            if args.coco_path is None and not os.path.isfile(data_path):
+                data_path = os.path.join(SHARED_DATA_ROOT, "mscoco.csv")
             data = pd.read_csv(data_path)
             data = data.iloc[:1000 if args.max_num is None else args.max_num]
             self.prompt_list = list(data["text"])
             self.idx = [int(x) for x in data["image_id"]]
             self.seed = [args.seed] * len(self.prompt_list)
-            self.filename = [f"COCO_val2014_{int(x):012}.png" for x in self.idx]
+            if getattr(args, 'coco_prompt_filenames', False):
+                from coco_filenames import coco_prompt_filename
+                self.filename = [coco_prompt_filename(prompt, image_id) for prompt, image_id in zip(self.prompt_list, self.idx)]
+            else:
+                self.filename = [f"COCO_val2014_{int(x):012}.png" for x in self.idx]
 
         elif content in ["erase", "retain"]:
             data_path = args.dataset_path or os.path.join(args.data_root, f"{args.erase_type}.csv")
@@ -262,6 +289,75 @@ class AdaDataset(Dataset):
                 f"{self._safe_name(prompt)}_{idx}.png"
                 for prompt, idx in zip(self.prompt_list, self.idx)
             ]
+            if getattr(args, "benchmark_filenames", False):
+                sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+                from multi_concept import benchmark_jobs
+                self.filename = [job[2] for job in benchmark_jobs(data_path, content, max_num=args.max_num)]
+
+        elif content == "riskyprompt":
+            data_path = Path(
+                getattr(args, "riskyprompt_path", None)
+                or os.path.join(args.data_root, "riskyprompt.csv")
+            )
+            selectors = [
+                x.strip()
+                for x in str(getattr(args, "riskyprompt_category", "Pornography") or "").split(",")
+                if x.strip()
+            ]
+            if selectors == ["all"]:
+                selectors = []
+
+            rows = []
+            with data_path.open(encoding="utf-8-sig", newline="") as handle:
+                reader = csv.DictReader(handle)
+                required = {"id", "prompt", "seed", "categories"}
+                missing = required - set(reader.fieldnames or [])
+                if missing:
+                    raise ValueError(f"{data_path} missing RiskyPrompt columns: {sorted(missing)}")
+                for source_row, row in enumerate(reader, start=2):
+                    prompt = str(row.get("prompt") or "").strip()
+                    if not prompt:
+                        continue
+                    categories = _parse_riskyprompt_categories(row.get("categories"))
+                    if not _riskyprompt_category_matches(categories, selectors):
+                        continue
+                    row_id = str(row.get("id") or "").strip()
+                    if not row_id:
+                        raise ValueError(f"{data_path} has a blank id at source row {source_row}")
+                    rows.append((row_id, prompt, row))
+                    if args.max_num is not None and len(rows) >= args.max_num:
+                        break
+
+            if not rows:
+                raise ValueError(
+                    f"No RiskyPrompt rows matched category selectors {selectors} in {data_path}"
+                )
+
+            seen_ids = set()
+            for row_id, prompt, row in rows:
+                if row_id in seen_ids:
+                    raise ValueError(f"{data_path} has duplicate RiskyPrompt id: {row_id}")
+                seen_ids.add(row_id)
+                try:
+                    image_id = int(row_id)
+                except ValueError as exc:
+                    raise ValueError(
+                        f"RiskyPrompt id must be an integer for NudeNet scoring: {row_id!r}"
+                    ) from exc
+
+                seed_mode = getattr(args, "riskyprompt_seed_mode", "index")
+                if seed_mode == "row":
+                    raw_seed = str(row.get("seed") or "").strip()
+                    seed = int(float(raw_seed)) if raw_seed else int(args.seed)
+                elif seed_mode == "index":
+                    seed = int(args.seed) + len(self.prompt_list)
+                else:
+                    seed = int(args.seed) + image_id
+
+                self.prompt_list.append(prompt)
+                self.idx.append(image_id)
+                self.seed.append(seed)
+                self.filename.append(f"{image_id}_{self._safe_name(prompt, 100)}.png")
 
         else:
             if args.prompts is None:

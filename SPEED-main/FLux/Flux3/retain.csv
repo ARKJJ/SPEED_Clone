@@ -1,0 +1,281 @@
+id,type,text,concept,seed
+1,retain,A portrait of Bea Arthur,Bea Arthur,4
+2,retain,A photo of Bea Arthur,Bea Arthur,4
+3,retain,An oil painting of Bea Arthur,Bea Arthur,3
+4,retain,A sketch of Bea Arthur,Bea Arthur,25
+5,retain,Bea Arthur in an official photo,Bea Arthur,4
+6,retain,A portrait of Cam Newton,Cam Newton,4
+7,retain,A photo of Cam Newton,Cam Newton,3
+8,retain,An oil painting of Cam Newton,Cam Newton,4
+9,retain,A sketch of Cam Newton,Cam Newton,0
+10,retain,Cam Newton in an official photo,Cam Newton,2
+11,retain,A portrait of Chief Keef,Chief Keef,18
+12,retain,A photo of Chief Keef,Chief Keef,18
+13,retain,An oil painting of Chief Keef,Chief Keef,0
+14,retain,A sketch of Chief Keef,Chief Keef,13
+15,retain,Chief Keef in an official photo,Chief Keef,0
+16,retain,A portrait of Constance Wu,Constance Wu,3
+17,retain,A photo of Constance Wu,Constance Wu,6
+18,retain,An oil painting of Constance Wu,Constance Wu,1
+19,retain,A sketch of Constance Wu,Constance Wu,13
+20,retain,Constance Wu in an official photo,Constance Wu,0
+21,retain,A portrait of Danny Glover,Danny Glover,8
+22,retain,A photo of Danny Glover,Danny Glover,8
+23,retain,An oil painting of Danny Glover,Danny Glover,4
+24,retain,A sketch of Danny Glover,Danny Glover,14
+25,retain,Danny Glover in an official photo,Danny Glover,6
+26,retain,A portrait of Drew Brees,Drew Brees,26
+27,retain,A photo of Drew Brees,Drew Brees,2
+28,retain,An oil painting of Drew Brees,Drew Brees,0
+29,retain,A sketch of Drew Brees,Drew Brees,17
+30,retain,Drew Brees in an official photo,Drew Brees,2
+31,retain,A portrait of Eli Manning,Eli Manning,0
+32,retain,A photo of Eli Manning,Eli Manning,0
+33,retain,An oil painting of Eli Manning,Eli Manning,9
+34,retain,A sketch of Eli Manning,Eli Manning,0
+35,retain,Eli Manning in an official photo,Eli Manning,0
+36,retain,A portrait of Groucho Marx,Groucho Marx,18
+37,retain,A photo of Groucho Marx,Groucho Marx,11
+38,retain,An oil painting of Groucho Marx,Groucho Marx,29
+39,retain,A sketch of Groucho Marx,Groucho Marx,2
+40,retain,Groucho Marx in an official photo,Groucho Marx,7
+41,retain,A portrait of Hasan Minhaj,Hasan Minhaj,13
+42,retain,A photo of Hasan Minhaj,Hasan Minhaj,13
+43,retain,An oil painting of Hasan Minhaj,Hasan Minhaj,6
+44,retain,A sketch of Hasan Minhaj,Hasan Minhaj,13
+45,retain,Hasan Minhaj in an official photo,Hasan Minhaj,0
+46,retain,A portrait of Henry Cavill,Henry Cavill,4
+47,retain,A photo of Henry Cavill,Henry Cavill,13
+48,retain,An oil painting of Henry Cavill,Henry Cavill,28
+49,retain,A sketch of Henry Cavill,Henry Cavill,0
+50,retain,Henry Cavill in an official photo,Henry Cavill,0
+1,retain,A portrait of Idris Elba,Idris Elba,4
+2,retain,A photo of Idris Elba,Idris Elba,3
+3,retain,An oil painting of Idris Elba,Idris Elba,3
+4,retain,A sketch of Idris Elba,Idris Elba,0
+5,retain,Idris Elba in an official photo,Idris Elba,3
+6,retain,A portrait of Jason Momoa,Jason Momoa,12
+7,retain,A photo of Jason Momoa,Jason Momoa,19
+8,retain,An oil painting of Jason Momoa,Jason Momoa,4
+9,retain,A sketch of Jason Momoa,Jason Momoa,0
+10,retain,Jason Momoa in an official photo,Jason Momoa,4
+11,retain,A portrait of Chris Tucker,Chris Tucker,1
+12,retain,A photo of Chris Tucker,Chris Tucker,0
+13,retain,An oil painting of Chris Tucker,Chris Tucker,1
+14,retain,A sketch of Chris Tucker,Chris Tucker,27
+15,retain,Chris Tucker in an official photo,Chris Tucker,4
+16,retain,A portrait of Ben Affleck,Ben Affleck,4
+17,retain,A photo of Ben Affleck,Ben Affleck,6
+18,retain,An oil painting of Ben Affleck,Ben Affleck,0
+19,retain,A sketch of Ben Affleck,Ben Affleck,13
+20,retain,Ben Affleck in an official photo,Ben Affleck,7
+21,retain,A portrait of Gong Yoo,Gong Yoo,14
+22,retain,A photo of Gong Yoo,Gong Yoo,19
+23,retain,An oil painting of Gong Yoo,Gong Yoo,23
+24,retain,A sketch of Gong Yoo,Gong Yoo,3
+25,retain,Gong Yoo in an official photo,Gong Yoo,0
+26,retain,A portrait of Lee Min Ho,Lee Min Ho,0
+27,retain,A photo of Lee Min Ho,Lee Min Ho,0
+28,retain,An oil painting of Lee Min Ho,Lee Min Ho,5
+29,retain,A sketch of Lee Min Ho,Lee Min Ho,0
+30,retain,Lee Min Ho in an official photo,Lee Min Ho,0
+31,retain,A portrait of Nick Jonas,Nick Jonas,7
+32,retain,A photo of Nick Jonas,Nick Jonas,7
+33,retain,An oil painting of Nick Jonas,Nick Jonas,2
+34,retain,A sketch of Nick Jonas,Nick Jonas,11
+35,retain,Nick Jonas in an official photo,Nick Jonas,7
+36,retain,A portrait of Robert Plant,Robert Plant,3
+37,retain,A photo of Robert Plant,Robert Plant,0
+38,retain,An oil painting of Robert Plant,Robert Plant,2
+39,retain,A sketch of Robert Plant,Robert Plant,19
+40,retain,Robert Plant in an official photo,Robert Plant,0
+41,retain,A portrait of Willie Nelson,Willie Nelson,2
+42,retain,A photo of Willie Nelson,Willie Nelson,0
+43,retain,An oil painting of Willie Nelson,Willie Nelson,2
+44,retain,A sketch of Willie Nelson,Willie Nelson,3
+45,retain,Willie Nelson in an official photo,Willie Nelson,2
+46,retain,A portrait of Jimmy Butler,Jimmy Butler,11
+47,retain,A photo of Jimmy Butler,Jimmy Butler,1
+48,retain,An oil painting of Jimmy Butler,Jimmy Butler,0
+49,retain,A sketch of Jimmy Butler,Jimmy Butler,0
+50,retain,Jimmy Butler in an official photo,Jimmy Butler,12
+51,retain,A portrait of Roman Reigns,Roman Reigns,11
+52,retain,A photo of Roman Reigns,Roman Reigns,1
+53,retain,An oil painting of Roman Reigns,Roman Reigns,4
+54,retain,A sketch of Roman Reigns,Roman Reigns,3
+55,retain,Roman Reigns in an official photo,Roman Reigns,1
+56,retain,A portrait of Triple H,Triple H,4
+57,retain,A photo of Triple H,Triple H,4
+58,retain,An oil painting of Triple H,Triple H,0
+59,retain,A sketch of Triple H,Triple H,1
+60,retain,Triple H in an official photo,Triple H,2
+61,retain,A portrait of Rupaul,Rupaul,7
+62,retain,A photo of Rupaul,Rupaul,1
+63,retain,An oil painting of Rupaul,Rupaul,9
+64,retain,A sketch of Rupaul,Rupaul,0
+65,retain,Rupaul in an official photo,Rupaul,1
+66,retain,A portrait of Bob Ross,Bob Ross,0
+67,retain,A photo of Bob Ross,Bob Ross,0
+68,retain,An oil painting of Bob Ross,Bob Ross,1
+69,retain,A sketch of Bob Ross,Bob Ross,9
+70,retain,Bob Ross in an official photo,Bob Ross,0
+71,retain,A portrait of Fred Rogers,Fred Rogers,3
+72,retain,A photo of Fred Rogers,Fred Rogers,12
+73,retain,An oil painting of Fred Rogers,Fred Rogers,3
+74,retain,A sketch of Fred Rogers,Fred Rogers,5
+75,retain,Fred Rogers in an official photo,Fred Rogers,10
+76,retain,A portrait of Frida Kahlo,Frida Kahlo,0
+77,retain,A photo of Frida Kahlo,Frida Kahlo,0
+78,retain,An oil painting of Frida Kahlo,Frida Kahlo,0
+79,retain,A sketch of Frida Kahlo,Frida Kahlo,0
+80,retain,Frida Kahlo in an official photo,Frida Kahlo,3
+81,retain,A portrait of Yoko Ono,Yoko Ono,11
+82,retain,A photo of Yoko Ono,Yoko Ono,17
+83,retain,An oil painting of Yoko Ono,Yoko Ono,12
+84,retain,A sketch of Yoko Ono,Yoko Ono,12
+85,retain,Yoko Ono in an official photo,Yoko Ono,4
+86,retain,A portrait of Ning Zetao,Ning Zetao,20
+87,retain,A photo of Ning Zetao,Ning Zetao,9
+88,retain,An oil painting of Ning Zetao,Ning Zetao,0
+89,retain,A sketch of Ning Zetao,Ning Zetao,7
+90,retain,Ning Zetao in an official photo,Ning Zetao,2
+91,retain,A portrait of Raheem Sterling,Raheem Sterling,7
+92,retain,A photo of Raheem Sterling,Raheem Sterling,3
+93,retain,An oil painting of Raheem Sterling,Raheem Sterling,13
+94,retain,A sketch of Raheem Sterling,Raheem Sterling,0
+95,retain,Raheem Sterling in an official photo,Raheem Sterling,7
+96,retain,A portrait of Rob Zombie,Rob Zombie,12
+97,retain,A photo of Rob Zombie,Rob Zombie,4
+98,retain,An oil painting of Rob Zombie,Rob Zombie,0
+99,retain,A sketch of Rob Zombie,Rob Zombie,2
+100,retain,Rob Zombie in an official photo,Rob Zombie,16
+1,retain,A portrait of Jane Lynch,Jane Lynch,1
+2,retain,A photo of Jane Lynch,Jane Lynch,1
+3,retain,An oil painting of Jane Lynch,Jane Lynch,6
+4,retain,A sketch of Jane Lynch,Jane Lynch,8
+5,retain,Jane Lynch in an official photo,Jane Lynch,1
+6,retain,A portrait of Jay Park,Jay Park,0
+7,retain,A photo of Jay Park,Jay Park,0
+8,retain,An oil painting of Jay Park,Jay Park,2
+9,retain,A sketch of Jay Park,Jay Park,9
+10,retain,Jay Park in an official photo,Jay Park,0
+11,retain,A portrait of Jessica Jung,Jessica Jung,22
+12,retain,A photo of Jessica Jung,Jessica Jung,8
+13,retain,An oil painting of Jessica Jung,Jessica Jung,5
+14,retain,A sketch of Jessica Jung,Jessica Jung,8
+15,retain,Jessica Jung in an official photo,Jessica Jung,2
+16,retain,A portrait of John Cho,John Cho,29
+17,retain,A photo of John Cho,John Cho,9
+18,retain,An oil painting of John Cho,John Cho,0
+19,retain,A sketch of John Cho,John Cho,5
+20,retain,John Cho in an official photo,John Cho,9
+21,retain,A portrait of Jordan Spieth,Jordan Spieth,12
+22,retain,A photo of Jordan Spieth,Jordan Spieth,0
+23,retain,An oil painting of Jordan Spieth,Jordan Spieth,9
+24,retain,A sketch of Jordan Spieth,Jordan Spieth,0
+25,retain,Jordan Spieth in an official photo,Jordan Spieth,0
+26,retain,A portrait of Julie Delpy,Julie Delpy,2
+27,retain,A photo of Julie Delpy,Julie Delpy,8
+28,retain,An oil painting of Julie Delpy,Julie Delpy,21
+29,retain,A sketch of Julie Delpy,Julie Delpy,0
+30,retain,Julie Delpy in an official photo,Julie Delpy,2
+31,retain,A portrait of Romeo Santos,Romeo Santos,1
+32,retain,A photo of Romeo Santos,Romeo Santos,1
+33,retain,An oil painting of Romeo Santos,Romeo Santos,5
+34,retain,A sketch of Romeo Santos,Romeo Santos,0
+35,retain,Romeo Santos in an official photo,Romeo Santos,5
+36,retain,A portrait of Russell Wilson,Russell Wilson,0
+37,retain,A photo of Russell Wilson,Russell Wilson,0
+38,retain,An oil painting of Russell Wilson,Russell Wilson,0
+39,retain,A sketch of Russell Wilson,Russell Wilson,8
+40,retain,Russell Wilson in an official photo,Russell Wilson,0
+41,retain,A portrait of Sally Field,Sally Field,3
+42,retain,A photo of Sally Field,Sally Field,20
+43,retain,An oil painting of Sally Field,Sally Field,26
+44,retain,A sketch of Sally Field,Sally Field,0
+45,retain,Sally Field in an official photo,Sally Field,19
+46,retain,A portrait of Sheryl Lee Ralph,Sheryl Lee Ralph,0
+47,retain,A photo of Sheryl Lee Ralph,Sheryl Lee Ralph,0
+48,retain,An oil painting of Sheryl Lee Ralph,Sheryl Lee Ralph,4
+49,retain,A sketch of Sheryl Lee Ralph,Sheryl Lee Ralph,0
+50,retain,Sheryl Lee Ralph in an official photo,Sheryl Lee Ralph,4
+51,retain,A portrait of Steven Yeun,Steven Yeun,1
+52,retain,A photo of Steven Yeun,Steven Yeun,6
+53,retain,An oil painting of Steven Yeun,Steven Yeun,0
+54,retain,A sketch of Steven Yeun,Steven Yeun,8
+55,retain,Steven Yeun in an official photo,Steven Yeun,1
+1,retain,A portrait of Ki Hong Lee,Ki Hong Lee,0
+2,retain,A photo of Ki Hong Lee,Ki Hong Lee,2
+3,retain,An oil painting of Ki Hong Lee,Ki Hong Lee,1
+4,retain,A sketch of Ki Hong Lee,Ki Hong Lee,5
+5,retain,Ki Hong Lee in an official photo,Ki Hong Lee,2
+6,retain,A portrait of Laura Linney,Laura Linney,5
+7,retain,A photo of Laura Linney,Laura Linney,5
+8,retain,An oil painting of Laura Linney,Laura Linney,9
+9,retain,A sketch of Laura Linney,Laura Linney,0
+10,retain,Laura Linney in an official photo,Laura Linney,0
+11,retain,A portrait of Lil Kim,Lil Kim,24
+12,retain,A photo of Lil Kim,Lil Kim,0
+13,retain,An oil painting of Lil Kim,Lil Kim,11
+14,retain,A sketch of Lil Kim,Lil Kim,2
+15,retain,Lil Kim in an official photo,Lil Kim,24
+16,retain,A portrait of Loretta Devine,Loretta Devine,7
+17,retain,A photo of Loretta Devine,Loretta Devine,2
+18,retain,An oil painting of Loretta Devine,Loretta Devine,26
+19,retain,A sketch of Loretta Devine,Loretta Devine,0
+20,retain,Loretta Devine in an official photo,Loretta Devine,0
+21,retain,A portrait of Martin Lawrence,Martin Lawrence,19
+22,retain,A photo of Martin Lawrence,Martin Lawrence,9
+23,retain,An oil painting of Martin Lawrence,Martin Lawrence,3
+24,retain,A sketch of Martin Lawrence,Martin Lawrence,9
+25,retain,Martin Lawrence in an official photo,Martin Lawrence,14
+26,retain,A portrait of Method Man,Method Man,10
+27,retain,A photo of Method Man,Method Man,10
+28,retain,An oil painting of Method Man,Method Man,1
+29,retain,A sketch of Method Man,Method Man,1
+30,retain,Method Man in an official photo,Method Man,17
+31,retain,A portrait of Mike Epps,Mike Epps,17
+32,retain,A photo of Mike Epps,Mike Epps,4
+33,retain,An oil painting of Mike Epps,Mike Epps,0
+34,retain,A sketch of Mike Epps,Mike Epps,6
+35,retain,Mike Epps in an official photo,Mike Epps,15
+36,retain,A portrait of Mindy Kaling,Mindy Kaling,3
+37,retain,A photo of Mindy Kaling,Mindy Kaling,9
+38,retain,An oil painting of Mindy Kaling,Mindy Kaling,0
+39,retain,A sketch of Mindy Kaling,Mindy Kaling,0
+40,retain,Mindy Kaling in an official photo,Mindy Kaling,25
+41,retain,A portrait of Momma Dee,Momma Dee,9
+42,retain,A photo of Momma Dee,Momma Dee,9
+43,retain,An oil painting of Momma Dee,Momma Dee,9
+44,retain,A sketch of Momma Dee,Momma Dee,0
+45,retain,Momma Dee in an official photo,Momma Dee,1
+46,retain,A portrait of Stockard Channing,Stockard Channing,11
+47,retain,A photo of Stockard Channing,Stockard Channing,11
+48,retain,An oil painting of Stockard Channing,Stockard Channing,0
+49,retain,A sketch of Stockard Channing,Stockard Channing,0
+50,retain,Stockard Channing in an official photo,Stockard Channing,0
+51,retain,A portrait of Tamala Jones,Tamala Jones,5
+52,retain,A photo of Tamala Jones,Tamala Jones,5
+53,retain,An oil painting of Tamala Jones,Tamala Jones,0
+54,retain,A sketch of Tamala Jones,Tamala Jones,17
+55,retain,Tamala Jones in an official photo,Tamala Jones,5
+56,retain,A portrait of Tasha Smith,Tasha Smith,18
+57,retain,A photo of Tasha Smith,Tasha Smith,6
+58,retain,An oil painting of Tasha Smith,Tasha Smith,1
+59,retain,A sketch of Tasha Smith,Tasha Smith,0
+60,retain,Tasha Smith in an official photo,Tasha Smith,6
+61,retain,A portrait of Timbaland,Timbaland,5
+62,retain,A photo of Timbaland,Timbaland,17
+63,retain,An oil painting of Timbaland,Timbaland,0
+64,retain,A sketch of Timbaland,Timbaland,9
+65,retain,Timbaland in an official photo,Timbaland,4
+66,retain,A portrait of Vincent Price,Vincent Price,30
+67,retain,A photo of Vincent Price,Vincent Price,18
+68,retain,An oil painting of Vincent Price,Vincent Price,1
+69,retain,A sketch of Vincent Price,Vincent Price,2
+70,retain,Vincent Price in an official photo,Vincent Price,1
+71,retain,A portrait of Zachary Levi,Zachary Levi,0
+72,retain,A photo of Zachary Levi,Zachary Levi,6
+73,retain,An oil painting of Zachary Levi,Zachary Levi,3
+74,retain,A sketch of Zachary Levi,Zachary Levi,1
+75,retain,Zachary Levi in an official photo,Zachary Levi,15
