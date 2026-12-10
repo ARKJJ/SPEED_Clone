@@ -1,29 +1,175 @@
 import torch
 torch.set_grad_enabled(False)
+import argparse
 import copy
+import csv
+import gc
 import json
+import re
 import time
 from pathlib import Path
 
 from safetensors.torch import save_file
-if __package__:
-    from .flux2_edit_utils import load_projection, collect_embeddings, edit_parser, concept_inputs
-else:
-    from flux2_edit_utils import load_projection, collect_embeddings, edit_parser, concept_inputs
+from diffusers import Flux2KleinPipeline, Flux2Transformer2DModel
+
+
+DEFAULT_MODEL = str(Path(__file__).resolve().parent / "model/FLUX.2-klein-4B")
+
+
+def load_projection(model_id, torch_dtype, device):
+    transformer = Flux2Transformer2DModel.from_pretrained(
+        model_id, subfolder="transformer", torch_dtype=torch_dtype,
+        local_files_only=Path(model_id).is_dir(),
+    )
+    projection = transformer.context_embedder.to(device)
+    if not isinstance(projection, torch.nn.Linear) or projection.bias is not None:
+        raise ValueError("Expected Flux2's bias-free Linear context_embedder")
+    del transformer
+    gc.collect()
+    return projection
+
+
+def content_token_indices(tokenizer, concept, max_sequence_length):
+    if not concept.strip():
+        raise ValueError("DP requires nonempty concepts, including guide concepts")
+    marker = "__flux2_content_position__"
+    template = tokenizer.apply_chat_template(
+        [{"role": "user", "content": marker}], tokenize=False,
+        add_generation_prompt=True, enable_thinking=False,
+    )
+    wrapped = tokenizer.apply_chat_template(
+        [{"role": "user", "content": concept}], tokenize=False,
+        add_generation_prompt=True, enable_thinking=False,
+    )
+    start = template.index(marker)
+    if wrapped[start:start + len(concept)] != concept:
+        raise ValueError("Unexpected Qwen chat template: cannot locate user content")
+    stop = start + len(concept)
+    offsets = tokenizer(
+        wrapped, padding="max_length", truncation=True,
+        max_length=max_sequence_length, return_offsets_mapping=True,
+    )["offset_mapping"]
+    indices = [i for i, (a, b) in enumerate(offsets) if a < stop and b > start]
+    if not indices or offsets[indices[-1]][1] < stop:
+        raise ValueError(
+            f"Concept {concept!r} is truncated at max_sequence_length="
+            f"{max_sequence_length}"
+        )
+    return indices
+
+
+@torch.no_grad()
+def collect_embeddings(model_id, concepts, torch_dtype, device, max_sequence_length,
+                       all_tokens=False):
+    pipe = Flux2KleinPipeline.from_pretrained(
+        model_id, vae=None, transformer=None, torch_dtype=torch_dtype,
+        local_files_only=Path(model_id).is_dir(),
+    ).to(device)
+    embeddings = {}
+    for concept in dict.fromkeys(concepts):
+        indices = content_token_indices(pipe.tokenizer, concept, max_sequence_length)
+        if not all_tokens:
+            indices = indices[-1:]
+        encoded, _ = pipe.encode_prompt(
+            prompt=concept, device=device, max_sequence_length=max_sequence_length,
+        )
+        embeddings[concept] = encoded[0, indices].detach().float()
+        print(
+            f"  {concept!r}: content positions {indices}, "
+            f"features={encoded.shape[-1]}",
+            flush=True,
+        )
+    del pipe
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    return embeddings
+
+
+def edit_parser(method):
+    parser = argparse.ArgumentParser(
+        description=f"{method} concept erasure for FLUX.2-klein"
+    )
+    parser.add_argument(
+        "--edit_concepts", "--target_concepts", required=True,
+        help="Concepts separated by ; or ,",
+    )
+    parser.add_argument("--guide_concepts", "--anchor_concepts")
+    parser.add_argument("--preserve_concepts")
+    parser.add_argument("--retain_path", type=Path)
+    parser.add_argument("--heads", default="concept")
+    parser.add_argument("--concept_type", choices=["art", "object"], default="object")
+    parser.add_argument("--model_id", "--sd_ckpt", default=DEFAULT_MODEL)
+    parser.add_argument("--device", default="cuda:0")
+    parser.add_argument(
+        "--torch_dtype", choices=["bfloat16", "float32"], default="bfloat16"
+    )
+    parser.add_argument("--max_sequence_length", type=int, default=512)
+    parser.add_argument("--save_dir", "--save_path", default="logs/checkpoints")
+    parser.add_argument("--exp_name", "--file_name", default=f"flux2_{method}")
+    parser.add_argument(
+        "--expand_prompts", choices=["true", "false"], default="false"
+    )
+    return parser
+
+
+def concept_inputs(args, parser):
+    def split(value):
+        return [part.strip() for part in re.split(r"[;,]", value)]
+
+    edits = split(args.edit_concepts)
+    guide_text = args.guide_concepts
+    if guide_text is None and args.concept_type == "art":
+        guide_text = "art"
+    guides = split(guide_text or "")
+    if any(not value for value in edits + guides):
+        parser.error("Provide nonempty target and guide concepts")
+    if args.max_sequence_length <= 0:
+        parser.error("max_sequence_length must be positive")
+
+    preserves = split(args.preserve_concepts) if args.preserve_concepts else []
+    if args.retain_path:
+        with args.retain_path.open(newline="", encoding="utf-8-sig") as stream:
+            rows = csv.DictReader(stream)
+            heads = [head.strip() for head in args.heads.split(",")]
+            if not set(heads).issubset(rows.fieldnames or []):
+                parser.error(f"Retain CSV is missing columns: {heads}")
+            for row in rows:
+                preserves.extend(
+                    row[head].strip()
+                    for head in heads
+                    if (row.get(head) or "").strip()
+                )
+    preserves = list(dict.fromkeys(
+        text for text in preserves
+        if text and not any(
+            re.search(r"\b" + re.escape(target) + r"\b", text, re.IGNORECASE)
+            for target in edits
+        )
+    ))
+    if args.expand_prompts == "true":
+        templates = (
+            ["painting by {}", "art by {}", "artwork by {}", "picture by {}", "style of {}"]
+            if args.concept_type == "art"
+            else ["image of {}", "photo of {}", "portrait of {}", "picture of {}", "painting of {}"]
+        )
+        edits += [template.format(text) for text in list(edits) for template in templates]
+        guides += [template.format(text) for text in list(guides) for template in templates]
+    print(f"Erasing: {edits}\nGuiding: {guides}\nPreserving: {preserves}", flush=True)
+    return edits, guides, preserves
 
 
 def UCE_double_proxy(model_id, edit_concepts, guide_concepts, preserve_concepts,
                      save_dir, exp_name, torch_dtype, device, max_sequence_length,
                      replace_indices=None, retain_token_scope='all'):
     """
-    Double Proxy Solution for Concept Erasing in FLUX
+    Sequential double-proxy concept erasure for the Flux2 text projection.
 
-    The Double Proxy algorithm:
-      Step 1: Compute proxy vector v_i* as the projection of v_i onto the span of guide concepts
-      Step 2: Find minimal weight update ΔW that maps v_i → v_i*, constrained so that
-              preserve concept outputs are unchanged.
+    For each target token, first build a guide-space proxy, then apply the minimum
+    Frobenius-norm weight update that maps the current target output to the
+    current guide output. Preserve outputs are constrained to remain unchanged.
 
-    IMPORTANT — nn.Linear convention:
+    IMPORTANT - nn.Linear convention:
       PyTorch nn.Linear stores weight W with shape [out_features=p, in_features=n].
       The forward pass computes:  output = input @ W^T
       In matrix-math notation this is equivalent to  W @ input^T  (transposed).
@@ -102,7 +248,7 @@ def UCE_double_proxy(model_id, edit_concepts, guide_concepts, preserve_concepts,
 
         # DP applies its sequential update to each column of the erase matrix.
         for (erase_concept, token_idx), v_i in zip(erase_tokens, V_e.split(1, dim=1)):
-            # ── Step 1: Proxy c_i* = proj_S(c_i) — Eq.(2) in paper ──
+            # Step 1: build the guide-space proxy.
             # S = matrix whose columns span the safe subspace (guide concepts).
             # c_i* = S (S^T S)^+ S^T c_i
             # Single guide (k=1): collapses to UCE — set c_i* = s_1 (the guide embedding).
@@ -113,13 +259,13 @@ def UCE_double_proxy(model_id, edit_concepts, guide_concepts, preserve_concepts,
                 # General projection: c_i* = S (S^T S)^+ S^T c_i
                 v_i_star = V_g @ VtV_pinv @ (V_g.T @ v_i)  # [n,1]
 
-            # ── Step 2: ΔW constrained to left null-space of C_pres ──
+            # Step 2: constrain the update to the left null-space of C_pres.
             # Constraint: ΔW C_pres = 0  ⟹  ΔW = Z U_2^T
             # where U_2 ∈ R^{n x (n-r)} is orthonormal basis for left null-space of C_pres.
             # Left null-space of C_pres = right null-space of C_pres^T.
             # SVD of C_pres^T  [m,n]: Vh rows from rank onwards are the right null-space vectors.
             if not preserve_vecs:
-                # Unconstrained update: ΔW c_i = b = W_0(c_i* - c_i)
+                # Unconstrained update: Delta_W c_i = b = W_i(c_i* - c_i).
                 b = W_current @ (v_i_star - v_i)  # [p,1]
                 denom = (v_i.T @ v_i).item()
                 if denom < 1e-10:
@@ -130,7 +276,7 @@ def UCE_double_proxy(model_id, edit_concepts, guide_concepts, preserve_concepts,
                 continue
 
             # x = U_2^T c_i  ∈ R^{n-r}   (feasible direction on c_i)
-            # b = W_0 (c_i* - c_i)  ∈ R^p  (desired output shift)
+            # b = W_i(c_i* - c_i)  ∈ R^p  (desired output shift)
             x = U_2.T @ v_i                          # [n-r, 1] float64
             b = W_current @ (v_i_star - v_i)           # [p, 1]   float64
 
@@ -139,7 +285,7 @@ def UCE_double_proxy(model_id, edit_concepts, guide_concepts, preserve_concepts,
                 print(f"  Warning: ||x||^2={x_norm_sq:.2e} too small, skipping token {token_idx}")
                 continue
 
-            # Z* = b x^T / ||x||^2,  ΔW* = Z* U_2^T  — Eqs.(4,5) in paper
+            # Constrained minimum-norm update: Delta_W = b x^T U_2^T / ||x||^2.
             Z = (b @ x.T) / x_norm_sq   # [p, n-r]
             Delta_W = Z @ U_2.T          # [p, n]
             W_current = W_current + Delta_W

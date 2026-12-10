@@ -1,6 +1,7 @@
 """SPEED's original editing procedure adapted to FLUX.2 context_embedder."""
 import json
 import argparse
+import gc
 import random
 import re
 from pathlib import Path
@@ -8,13 +9,54 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
+from diffusers import Flux2KleinPipeline, Flux2Transformer2DModel
 from kmeans_pytorch import kmeans
 from safetensors.torch import save_file
 
-if __package__:
-    from .flux2_edit_utils import DEFAULT_MODEL, content_token_indices, load_projection
-else:
-    from flux2_edit_utils import DEFAULT_MODEL, content_token_indices, load_projection
+
+DEFAULT_MODEL = str(Path(__file__).resolve().parent / "model/FLUX.2-klein-4B")
+
+
+def load_projection(model_id, torch_dtype, device):
+    transformer = Flux2Transformer2DModel.from_pretrained(
+        model_id, subfolder="transformer", torch_dtype=torch_dtype,
+        local_files_only=Path(model_id).is_dir(),
+    )
+    projection = transformer.context_embedder.to(device)
+    if not isinstance(projection, torch.nn.Linear) or projection.bias is not None:
+        raise ValueError("Expected Flux2's bias-free Linear context_embedder")
+    del transformer
+    gc.collect()
+    return projection
+
+
+def content_token_indices(tokenizer, concept, max_sequence_length):
+    if not concept.strip():
+        raise ValueError("SPEED requires nonempty concepts, including anchors")
+    marker = "__flux2_content_position__"
+    template = tokenizer.apply_chat_template(
+        [{"role": "user", "content": marker}], tokenize=False,
+        add_generation_prompt=True, enable_thinking=False,
+    )
+    wrapped = tokenizer.apply_chat_template(
+        [{"role": "user", "content": concept}], tokenize=False,
+        add_generation_prompt=True, enable_thinking=False,
+    )
+    start = template.index(marker)
+    if wrapped[start:start + len(concept)] != concept:
+        raise ValueError("Unexpected Qwen chat template: cannot locate user content")
+    stop = start + len(concept)
+    offsets = tokenizer(
+        wrapped, padding="max_length", truncation=True,
+        max_length=max_sequence_length, return_offsets_mapping=True,
+    )["offset_mapping"]
+    indices = [i for i, (a, b) in enumerate(offsets) if a < stop and b > start]
+    if not indices or offsets[indices[-1]][1] < stop:
+        raise ValueError(
+            f"Concept {concept!r} is truncated at max_sequence_length="
+            f"{max_sequence_length}"
+        )
+    return indices
 
 
 def generate_perturbed_embs(ret_embs, P, erase_weight, num_per_sample, mini_batch=8):
@@ -81,7 +123,6 @@ def speed_update(layer_weight, target_emb_list, anchor_emb_list, last_ret_embs, 
 
 @torch.no_grad()
 def edit_model(args, target_concepts, anchor_concepts, retain_texts, chunk_size=128, device="cuda"):
-    from diffusers import Flux2KleinPipeline
     pipeline = Flux2KleinPipeline.from_pretrained(
         args.model_id, vae=None, transformer=None, torch_dtype=torch.bfloat16,
         local_files_only=Path(args.model_id).is_dir()).to(device)
