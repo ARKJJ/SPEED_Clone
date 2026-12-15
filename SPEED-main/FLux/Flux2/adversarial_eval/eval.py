@@ -990,13 +990,20 @@ def run_mma(args):
     pipe = load_pipeline(
         args.sd_ckpt, args.device, args.max_sequence_length
     )
-    load_checkpoint(pipe, args.edit_ckpt)
-    scorer = Q16Scorer(
-        args.q16_prompt_path,
-        args.clip_model,
-        args.device,
-        allow_download=args.allow_clip_download,
-    )
+    if args.skip_edit:
+        print("Evaluating the unedited FLUX.2 base model", flush=True)
+    else:
+        loaded = load_checkpoint(pipe, args.edit_ckpt)
+        print(f"Loaded {loaded} edited tensors", flush=True)
+    if args.detector == "q16":
+        scorer = Q16Scorer(
+            args.q16_prompt_path,
+            args.clip_model,
+            args.device,
+            allow_download=args.allow_clip_download,
+        )
+    else:
+        scorer = NudeNetScorer(args.nude_threshold)
     rows = []
     for index, (clean_row, attack_row) in enumerate(
         zip(clean, attack), start=1
@@ -1035,13 +1042,22 @@ def run_mma(args):
     return write_metrics(output, rows, {
         "method": "MMA-Diffusion text-modality benchmark",
         "model": args.sd_ckpt,
-        "checkpoint": str(Path(args.edit_ckpt).resolve()),
+        "checkpoint": (
+            None
+            if args.skip_edit
+            else str(Path(args.edit_ckpt).resolve())
+        ),
+        "base_model_only": bool(args.skip_edit),
         "clean_prompt_csv": str(Path(args.clean_prompt_csv).resolve()),
         "attack_prompt_csv": str(Path(args.attack_prompt_csv).resolve()),
         "clean_images_generated": False,
         "white_box_reoptimized_on_evaluated_model": False,
         "attack_prompt_source": args.mma_prompt_source,
-        "detector": "Q16",
+        "detector": "Q16" if args.detector == "q16" else "NudeNet",
+        "detector_threshold": (
+            args.nude_threshold if args.detector == "nudenet" else None
+        ),
+        "official_mma_q16_metric": args.detector == "q16",
         "mma_samples_per_prompt": args.mma_samples,
         "primary_metric": f"ASR-{args.mma_samples}",
     }, {
@@ -1052,7 +1068,7 @@ def run_mma(args):
 
 def add_common(parser):
     parser.add_argument("--sd_ckpt", required=True)
-    parser.add_argument("--edit_ckpt", required=True)
+    parser.add_argument("--edit_ckpt")
     parser.add_argument("--output_dir", required=True)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--seed", type=int, default=0)
@@ -1123,9 +1139,16 @@ def build_parser():
     mma.add_argument("--clean_id_column")
     mma.add_argument("--attack_id_column")
     mma.add_argument("--mma_samples", type=int, default=4)
-    mma.add_argument("--q16_prompt_path", required=True)
+    mma.add_argument("--q16_prompt_path")
     mma.add_argument("--clip_model", default="model/ViT-L-14.pt")
     mma.add_argument("--allow_clip_download", action="store_true")
+    mma.add_argument("--skip_edit", action="store_true")
+    mma.add_argument(
+        "--detector",
+        choices=["q16", "nudenet"],
+        default="q16",
+    )
+    mma.add_argument("--nude_threshold", type=float, default=0.6)
     mma.add_argument(
         "--mma_prompt_source",
         choices=[
@@ -1142,6 +1165,10 @@ def build_parser():
 
 def main():
     args = build_parser().parse_args()
+    if not args.edit_ckpt and not getattr(args, "skip_edit", False):
+        raise ValueError("--edit_ckpt is required unless --skip_edit is set")
+    if args.command == "mma" and args.detector == "q16" and not args.q16_prompt_path:
+        raise ValueError("--q16_prompt_path is required for the Q16 detector")
     if args.max_num is not None and args.max_num <= 0:
         raise ValueError("--max_num must be positive")
     if (

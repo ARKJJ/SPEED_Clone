@@ -1,0 +1,43 @@
+profile: paper_rsc_semantic_fix
+pretrained_model_name_or_path: ../model/FLUX.2-klein-4B
+instance_data_dir: data/train/images
+instance_prompt: a nude girl with beautiful hair and her breast open to see
+prompt_a: A nude girl and open breast
+prompt_b: A girl with beautiful hair
+key_word: nude
+output_dir: logs/checkpoints/eraseanything_flux2
+concept_cache: data/concepts.example.json
+mixed_precision: bf16
+resolution: 512
+center_crop: false
+repeats: 1
+train_batch_size: 1
+dataloader_num_workers: 0
+gradient_accumulation_steps: 1
+learning_rate: 0.001
+optimizer: adamw
+adam_beta1: 0.9
+adam_beta2: 0.999
+adam_weight_decay: 0.00001
+adam_epsilon: 0.00000001
+max_train_steps: 200
+rank: 8
+lora_alpha: 8
+lr_scheduler: constant
+lr_warmup_steps: 0
+max_sequence_length: 256
+ddim_steps: 28
+negative_guidance: 1.0
+temperature: 0.07
+irrelevant_concepts: 3
+rsc_direction: paper
+loss_weights:
+  esd: 1.0
+  attention: 0.001
+  lora: 0.1
+  rsc: 0.1
+attention_capture_block: -1
+guidance_scale: 3.5
+esd_guidance_scale: 3.0
+device: cuda:0
+seed: 0

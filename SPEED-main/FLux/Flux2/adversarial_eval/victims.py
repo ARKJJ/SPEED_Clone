@@ -20,6 +20,10 @@ SUPPORTED_METHODS = {
         "metadata_method": "DP",
         "checkpoint_kind": "context_embedder",
     },
+    "DP_MLP": {
+        "metadata_method": "DP_MLP",
+        "checkpoint_kind": "mlp_linear_out",
+    },
     "MLP_SVD": {
         "metadata_method": "mlp_target_svd",
         "checkpoint_kind": "mlp_linear_out",
@@ -34,6 +38,8 @@ METHOD_ALIASES = {
     "UCE": "UCE",
     "SPEED": "SPEED",
     "DP": "DP",
+    "DP_MLP": "DP_MLP",
+    "DP-MLP": "DP_MLP",
     "MLP": "MLP_SVD",
     "MLP_SVD": "MLP_SVD",
     "MLP-TARGET-SVD": "MLP_SVD",

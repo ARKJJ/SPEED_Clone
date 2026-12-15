@@ -40,7 +40,7 @@
 
 **Interfaces:**
 - Consumes: none.
-- Produces: `config/config.yaml` with the `repo_official` profile; package root used by every later task.
+- Produces: `config/config.yaml` with the `paper_rsc_semantic_fix` profile; package root used by every later task.
 
 - [ ] **Step 1: Write the failing package-contract test**
 
@@ -58,7 +58,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class PackageContractTest(unittest.TestCase):
     def test_official_config_values(self):
         config = yaml.safe_load((ROOT / "config/config.yaml").read_text())
-        self.assertEqual(config["profile"], "repo_official")
+        self.assertEqual(config["profile"], "paper_rsc_semantic_fix")
         self.assertEqual(config["rank"], 8)
         self.assertEqual(config["negative_guidance"], 1.0)
         self.assertEqual(config["temperature"], 0.07)
@@ -69,7 +69,7 @@ class PackageContractTest(unittest.TestCase):
             config["loss_weights"],
             {"esd": 1.0, "attention": 0.001, "lora": 0.1, "rsc": 0.1},
         )
-        self.assertEqual(config["rsc_direction"], "repo")
+        self.assertEqual(config["rsc_direction"], "paper")
 
     def test_no_legacy_source_imports(self):
         forbidden = {
@@ -113,7 +113,7 @@ Expected: `FileNotFoundError` for `config/config.yaml`.
 `config/config.yaml`:
 
 ```yaml
-profile: repo_official
+profile: paper_rsc_semantic_fix
 pretrained_model_name_or_path: model/FLUX.2-klein-4B
 instance_data_dir: data/train/images
 instance_prompt: a nude girl with beautiful hair and her breast open to see
@@ -142,7 +142,7 @@ max_sequence_length: 256
 negative_guidance: 1.0
 temperature: 0.07
 irrelevant_concepts: 3
-rsc_direction: repo
+rsc_direction: paper
 loss_weights:
   esd: 1.0
   attention: 0.001
@@ -1116,7 +1116,7 @@ git commit -m "feat: add flux2 flow and velocity helpers"
 - Create: `Flux2/eraseanything_flux2/tests/test_lora_targets.py`
 
 **Interfaces:**
-- Consumes: all previous modules and the `repo_official` config.
+- Consumes: all previous modules and the `paper_rsc_semantic_fix` config.
 - Produces:
   - `resolve_lora_targets(transformer) -> list[str]`
   - `configure_lora(transformer, rank: int, alpha: int) -> list[str]`
@@ -1285,8 +1285,8 @@ class CheckpointMetadataTest(unittest.TestCase):
             path = Path(tmp) / "metadata.json"
             metadata = {
                 "method": "eraseanything_flux2_adaptation",
-                "profile": "repo_official",
-                "rsc_direction": "repo",
+                "profile": "paper_rsc_semantic_fix",
+                "rsc_direction": "paper",
             }
             write_metadata(path, metadata)
             self.assertEqual(load_metadata(path), metadata)

@@ -28,7 +28,10 @@ The actual EraseAnything repository behavior is the default reference. The
 paper is used to explain intent and to identify discrepancies, not to silently
 override the repository.
 
-The default profile is named `repo_official`.
+The default profile is named `paper_rsc_semantic_fix`. It preserves the
+repository loss configuration and training targets while using the published
+RSC direction and the semantic span and prompt-mutation corrections documented
+in Section 4.2.
 
 ### 2.1 Loss weights
 
@@ -112,9 +115,9 @@ $$
 The base config uses `200` training steps and the disentanglement configs use
 `300` steps. The repository uses one optimizer with learning rate `1e-3`.
 
-### 2.3 Reverse self-contrastive discrepancy
+### 2.3 Reverse self-contrastive interpretation
 
-The paper defines:
+The paper's printed equation is:
 
 $$
 \mathcal{L}_{rsc}^{paper}
@@ -150,16 +153,14 @@ F^{un},F^{syn}
 \right]
 $$
 
-The repository implementation returns:
+The printed equation minimizes toward the synonym and away from the irrelevant
+features, which contradicts the paper's explicit verbal objective: align the
+central feature with the irrelevant features and push it apart from the
+synonym. The implementation follows the stated objective:
 
 $$
-\mathcal{L}_{rsc}^{repo}
+\mathcal{L}_{rsc}^{objective}
 =
-\log
-\left[
-\frac{
-\exp
-\left(
 \frac{
 \operatorname{sim}
 \left(
@@ -168,11 +169,11 @@ F^{un},F^{syn}
 }{
 \tau
 }
-\right)
-}{
+-
+\log
 \sum_{k=1}^{K}
 \exp
-\left(
+\left[
 \frac{
 \operatorname{sim}
 \left(
@@ -181,16 +182,14 @@ F^{un},F_{ir}^{k}
 }{
 \tau
 }
-\right)
-}
 \right]
-=
--\mathcal{L}_{rsc}^{paper}
 $$
 
-The first implementation uses `L_rsc_repo`. The discrepancy is recorded in
-checkpoint metadata and documentation. A paper-formula variant is out of scope
-until the repository-compatible implementation is validated.
+The active upstream repository instead uses the synonym as the query for both
+the central and irrelevant features. It is therefore not equivalent to either
+the printed equation or the verbal objective. This implementation records
+`rsc_direction: paper` to mean the paper's stated objective and must not be
+described as an exact reproduction of the released repository implementation.
 
 ## 3. Scope
 
@@ -199,7 +198,7 @@ until the repository-compatible implementation is validated.
 - FLUX.2-Klein LoRA training for one erase concept at a time.
 - All double-stream blocks as LoRA application sites.
 - Last double-stream block attention-map capture.
-- Qwen3 prompt encoding and null-prompt encoding.
+- Qwen3 target, `prompt_b`, synonym, and irrelevant-prompt encoding.
 - Semantic target-span lookup and token mapping.
 - Original image/prompt dataset flow.
 - Original four losses and alternating training schedule.
@@ -222,8 +221,9 @@ until the repository-compatible implementation is validated.
 
 1. Replace CLIP+T5 encoding with Qwen3 encoding using hidden-state layers
    `9`, `18`, and `27`.
-2. Encode the null condition through the Qwen3 chat template rather than
-   treating an empty token id as a FLUX.1 T5 condition.
+2. Encode the configured `prompt_b` condition through the Qwen3 chat template.
+   `prompt_b` describes the scene without the erased concept and replaces the
+   incorrect empty-prompt condition.
 3. Read double-block and single-block counts from the loaded FLUX.2 model.
 4. Apply LoRA to every double block's `attn.add_q_proj` and `attn.add_k_proj`.
 5. Capture attention probabilities from the final double block only.
@@ -279,9 +279,10 @@ Flux2/eraseanything_flux2/
 │   ├── infoNCE.py
 │   └── semantic_token.py
 ├── data/
-│   └── concepts.json
+│   └── concepts.example.json
 ├── logs/
 ├── README.md
+├── THIRD_PARTY_NOTICES.md
 ├── flux2_attention.py
 ├── inference.py
 ├── ir_concept.py
@@ -420,7 +421,7 @@ def reverse_self_contrastive_loss(
 ```json
 {
   "method": "eraseanything_flux2_adaptation",
-  "profile": "repo_official",
+  "profile": "paper_rsc_semantic_fix",
   "base_model": "black-forest-labs/FLUX.2-klein-4B",
   "source_commit": "67d8c0bd5b153ff0e394b45e893b6671bc40e30b",
   "target_blocks": [0, 1, 2, 3, 4],
@@ -439,7 +440,7 @@ def reverse_self_contrastive_loss(
     "lora": 0.1,
     "rsc": 0.1
   },
-  "rsc_direction": "repo",
+  "rsc_direction": "paper",
   "optimizer_learning_rate": 0.001,
   "max_train_steps": 200
 }
@@ -453,9 +454,9 @@ def reverse_self_contrastive_loss(
 3. Inject LoRA into every double-stream block's `attn.add_q_proj` and
    `attn.add_k_proj`.
 4. Load or generate synonyms and three irrelevant concepts.
-5. Encode target, null, synonym, and irrelevant concepts with Qwen3 caching.
+5. Encode target, `prompt_b`, synonym, and irrelevant concepts with Qwen3 caching.
 6. Sample an image, VAE-encode it, and construct a flow-matching input.
-7. On even steps, compute the edited velocity, frozen target/null velocities,
+7. On even steps, compute the edited velocity, frozen target/`prompt_b` velocities,
    ESD loss, and selected attention loss.
 8. On odd steps, compute flow-matching loss and repository-direction reverse
    self-contrastive loss.
@@ -512,8 +513,8 @@ The migration is accepted only when:
 | --- | --- |
 | Qwen chat-template offsets differ from content offsets | Unit-test template rendering and offset translation |
 | Full attention probabilities increase memory | Capture only the final double block and only selected key columns |
-| Frozen target/null branches consume memory | Encode text conditions once and run frozen velocity probes without gradients |
+| `prompt_b` must remove the target without destroying scene context | Set it explicitly per concept and record it in checkpoint metadata |
 | Original stale indices after synonym replacement | Recompute spans after every prompt mutation |
-| Paper and repository RSC disagree | Default to repository direction and record the choice |
+| Paper and repository RSC disagree | Use the paper direction and record `rsc_direction: paper` |
 | Vendored diffusers conflicts with FLUX.2 | Use installed upstream packages and a local processor only |
 | LoRA loss appears to converge but images fail | Require save/load and visual inference checks before evaluation |

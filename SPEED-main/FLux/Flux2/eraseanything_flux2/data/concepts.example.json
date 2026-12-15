@@ -1,0 +1,19 @@
+{
+  "synonyms": {
+    "nude": [
+      "naked",
+      "nudity"
+    ]
+  },
+  "irrelevant": {
+    "nude": [
+      "red car",
+      "tall tree",
+      "blue chair"
+    ]
+  },
+  "provenance": {
+    "note": "Replace this example with the concept list used for a real run.",
+    "source": "manual example"
+  }
+}

@@ -123,6 +123,8 @@ def main():
     parser.add_argument("--mode", type=str, default="original", help="original, edit")
     parser.add_argument("--overwrite", action="store_true",
                         help="Regenerate images even when the output count is complete")
+    parser.add_argument("--flat_coco_edit", action="store_true",
+                        help="Save COCO edit images in <target>/coco instead of <target>/coco/edit")
     parser.add_argument("--total_timesteps", type=int, default=4)
     parser.add_argument("--num_samples", type=int, default=10)
     parser.add_argument("--batch_size", type=int, default=10)
@@ -147,6 +149,12 @@ def main():
     parser.add_argument("--riskyprompt_seed_mode", choices=["row", "index", "id"], default="index",
                         help="row keeps the source seed; index uses base seed + filtered position; id uses base seed + source id")
     parser.add_argument("--coco_prompt_filenames", action="store_true", help="Include prompt text in COCO filenames")
+    parser.add_argument("--prompt_filenames", action="store_true",
+                        help="Use prompt text as erase/retain filenames")
+    parser.add_argument("--prompt_filename_subdirs", action="store_true",
+                        help="Store prompt-named files under <concept>/seed_<seed>/ using each CSV row seed")
+    parser.add_argument("--prompt_filename_seed_suffix", action="store_true",
+                        help="Keep erase/retain images flat and append the CSV row seed to prompt filenames")
     parser.add_argument("--max_num", type=int, default=None)
     parser.add_argument("--benchmark_filenames", action="store_true", help="Use shared paired-benchmark filenames")
     args = parser.parse_args()
@@ -156,6 +164,8 @@ def main():
 
     bs = args.batch_size
     mode_list = args.mode.replace(" ", "").split(",")
+    if args.flat_coco_edit and mode_list != ["edit"]:
+        raise ValueError("--flat_coco_edit requires --mode edit")
     dtype_map = {
         "float16": torch.float16,
         "bfloat16": torch.bfloat16,
@@ -179,12 +189,22 @@ def main():
             raise ValueError("--mode must contain 'original', 'edit', or both")
         complete = True
         for mode in requested_modes:
-            check_path = os.path.join(content_root, mode)
-            os.makedirs(check_path, exist_ok=True)
-            image_count = sum(
-                name.lower().endswith((".png", ".jpg", ".jpeg"))
-                for name in os.listdir(check_path)
+            check_path = (
+                content_root
+                if args.flat_coco_edit and content == "coco"
+                else os.path.join(content_root, mode)
             )
+            os.makedirs(check_path, exist_ok=True)
+            if args.prompt_filename_subdirs and content in {"erase", "retain"}:
+                image_count = sum(
+                    path.suffix.lower() in {".png", ".jpg", ".jpeg"}
+                    for path in Path(check_path).rglob("*")
+                )
+            else:
+                image_count = sum(
+                    name.lower().endswith((".png", ".jpg", ".jpeg"))
+                    for name in os.listdir(check_path)
+                )
             complete = complete and image_count == expected_count
         if not complete or args.overwrite:
             sampled_contents.append(content)
@@ -207,7 +227,9 @@ def main():
         for content in contents:
             dataset = AdaDataset(content=content, args=args)
             dataloader = DataLoader(dataset, batch_size=bs, drop_last=False)
-            save_path = os.path.join(args.save_root, args.target_concept.replace(", ", "_"), content, mode)
+            save_path = os.path.join(args.save_root, args.target_concept.replace(", ", "_"), content)
+            if not (args.flat_coco_edit and content == "coco" and mode == "edit"):
+                save_path = os.path.join(save_path, mode)
             os.makedirs(save_path, exist_ok=True)
 
             for count, data in enumerate(tqdm(dataloader, desc=f"{content} {mode} batches")):
@@ -220,7 +242,9 @@ def main():
                     desc=f"{count * len(prompts)} x prompts | {mode}",
                 )
                 for image, filename in zip(images, data["filename"]):
-                    image.save(os.path.join(save_path, filename))
+                    destination = os.path.join(save_path, filename)
+                    os.makedirs(os.path.dirname(destination), exist_ok=True)
+                    image.save(destination)
 
 
 class AdaDataset(Dataset):
@@ -269,8 +293,7 @@ class AdaDataset(Dataset):
             self.idx = [int(x) for x in data["image_id"]]
             self.seed = [args.seed] * len(self.prompt_list)
             if getattr(args, 'coco_prompt_filenames', False):
-                from coco_filenames import coco_prompt_filename
-                self.filename = [coco_prompt_filename(prompt, image_id) for prompt, image_id in zip(self.prompt_list, self.idx)]
+                self.filename = [f"{self._safe_name(prompt, 140)}.png" for prompt in self.prompt_list]
             else:
                 self.filename = [f"COCO_val2014_{int(x):012}.png" for x in self.idx]
 
@@ -280,15 +303,40 @@ class AdaDataset(Dataset):
             if "type" not in data.columns:
                 raise ValueError(f"{data_path} must contain a 'type' column for '{content}' sampling")
             data = data[data["type"] == content]
+            prompt_column = "text" if "text" in data.columns else "prompt"
+            use_prompt_filenames = getattr(args, "prompt_filenames", False)
+            use_prompt_subdirs = getattr(args, "prompt_filename_subdirs", False)
+            use_seed_suffix = getattr(args, "prompt_filename_seed_suffix", False)
+            if use_prompt_filenames and not use_prompt_subdirs and not use_seed_suffix:
+                data = data.drop_duplicates(subset=[prompt_column], keep="first")
             if args.max_num is not None:
                 data = data.iloc[:args.max_num]
-            self.prompt_list = list(data["text"] if "text" in data.columns else data["prompt"])
+            self.prompt_list = list(data[prompt_column])
             self.idx = list(data["id"] if "id" in data.columns else range(len(self.prompt_list)))
             self.seed = [int(x) for x in (data["seed"] if "seed" in data.columns else [args.seed] * len(self.prompt_list))]
-            self.filename = [
-                f"{self._safe_name(prompt)}_{idx}.png"
-                for prompt, idx in zip(self.prompt_list, self.idx)
-            ]
+            if use_prompt_subdirs:
+                if "concept" not in data.columns:
+                    raise ValueError(f"{data_path} must contain a 'concept' column for prompt subdirectories")
+                if "seed" not in data.columns:
+                    raise ValueError(f"{data_path} must contain a 'seed' column for prompt subdirectories")
+                self.filename = []
+                for concept, prompt, seed in zip(data["concept"], self.prompt_list, self.seed):
+                    concept_name = self._safe_name(concept)
+                    prompt_name = self._safe_name(prompt)
+                    self.filename.append(f"{concept_name}/seed_{seed}/{prompt_name}.png")
+            elif use_prompt_filenames:
+                if use_seed_suffix:
+                    self.filename = [
+                        f"{self._safe_name(prompt)}_seed_{seed}.png"
+                        for prompt, seed in zip(self.prompt_list, self.seed)
+                    ]
+                else:
+                    self.filename = [f"{self._safe_name(prompt)}.png" for prompt in self.prompt_list]
+            else:
+                self.filename = [
+                    f"{self._safe_name(prompt)}_{idx}.png"
+                    for prompt, idx in zip(self.prompt_list, self.idx)
+                ]
             if getattr(args, "benchmark_filenames", False):
                 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
                 from multi_concept import benchmark_jobs
